@@ -39,13 +39,12 @@
       <Command>CALL "$(SolutionDir)scripts\prebuild-win.bat" "$(TargetExt)" "$(BINARY_NAME)" "$(Platform)" "$(TargetPath)" "$(OutDir)"</Command>
     </PreBuildEvent>
   </ItemDefinitionGroup>
-  <!-- Compile the Faust DSP to C++ when it changes. IPlugFaustGen.h includes the result as FaustCode.hpp -->
+  <!-- Compile the Faust DSP to C++ when it changes, one class per effect. IPlugFaustGen.h includes the result as FaustCode.hpp -->
   <ItemGroup>
     <CustomBuild Include="$(ProjectDir)..\SwagHumanizer.dsp">
       <Message>Compiling SwagHumanizer.dsp with faust</Message>
-      <Command>if not exist "$(FAUST_GEN_DIR)" mkdir "$(FAUST_GEN_DIR)"
-"$(FAUST_PATH)\bin\faust.exe" -i -double -cn HumanizerDSP -a "$(IPLUG2_ROOT)\IPlug\Extras\Faust\IPlugFaust_arch.cpp" -o "$(FAUST_GEN_DIR)\FaustCode.hpp" "%(FullPath)"</Command>
-      <AdditionalInputs>$(IPLUG2_ROOT)\IPlug\Extras\Faust\IPlugFaust_arch.cpp</AdditionalInputs>
+      <Command>CALL "$(ProjectDir)..\scripts\compile-faust-win.bat" "$(FAUST_PATH)\bin\faust.exe" "$(IPLUG2_ROOT)\IPlug\Extras\Faust\IPlugFaust_arch.cpp" "%(FullPath)" "$(FAUST_GEN_DIR)"</Command>
+      <AdditionalInputs>$(IPLUG2_ROOT)\IPlug\Extras\Faust\IPlugFaust_arch.cpp;$(ProjectDir)..\scripts\compile-faust-win.bat</AdditionalInputs>
       <Outputs>$(FAUST_GEN_DIR)\FaustCode.hpp</Outputs>
     </CustomBuild>
     <ClCompile Include="$(IPLUG2_ROOT)\IPlug\Extras\Faust\IPlugFaust.cpp" />

@@ -27,14 +27,20 @@ iplug_add_plugin(${PROJECT_NAME}
     SwagHumanizer.cpp
     SwagHumanizer.h
     SwagHumanizer.dsp
+    PatchRouter.h
     WalkmanControls.h
     resources/resource.h
   RESOURCES
     resources/fonts/Roboto-Regular.ttf
 )
 
-iplug_add_faust(${PROJECT_NAME}
-  DSP SwagHumanizer.dsp
-  CLASS HumanizerDSP
-  MODE COMPILED
-)
+# One class per effect. scripts/compile-faust-win.bat has the same list
+foreach(effect Drift Jitter Tubes Noise Crackle Dropouts)
+  string(TOLOWER ${effect} effect_lower)
+  iplug_add_faust(${PROJECT_NAME}
+    DSP SwagHumanizer.dsp
+    CLASS ${effect}DSP
+    MODE COMPILED
+    COMPILE_OPTIONS -pn ${effect_lower}Module
+  )
+endforeach()

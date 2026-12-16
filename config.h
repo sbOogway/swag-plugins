@@ -17,7 +17,7 @@
 
 #define PLUG_CHANNEL_IO "1-1 2-2"
 
-#define PLUG_LATENCY 1544 // 35 ms at 44.1 kHz, updated for the sample rate and Jitter Center
+#define PLUG_LATENCY 1546 // 35 ms at 44.1 kHz and 2 samples, updated for the sample rate and Jitter Center
 #define PLUG_TYPE 0
 #define PLUG_DOES_MIDI_IN 0
 #define PLUG_DOES_MIDI_OUT 0

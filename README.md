@@ -1,5 +1,5 @@
 # SwagHumanizer
-Humanizes audio with slow random pitch drift. The DSP is written in Faust (`SwagHumanizer.dsp`).
+Humanizes audio with slow random pitch drift. The DSP is written in Faust (`SwagHumanizer.dsp`), and the cables between the effects are in `PatchRouter.h`.
 
 - **Drift**: how far the pitch wanders, in cents
 - **Rate**: how quickly it wanders
@@ -31,6 +31,12 @@ Humanizes audio with slow random pitch drift. The DSP is written in Faust (`Swag
 - **Spring**: a vintage spring reverb. Off while Mix is 0
   - **Mix**: adds reverb up to 50%, then fades out the direct sound
   - **Decay / Tone**: how long it rings, and how dark it is
+- **Cables**: the order of the effects. Drag a cable from a jack to another. Every panel has an IN and an OUT jack, and the plug-in's own INPUT and OUTPUT are on the body
+  - **Split**: drag more than one cable from the same output. Where cables meet, the average of them is used, so the volume stays about the same
+  - **Unplug**: drag the end of a cable away, or double click a jack to unplug everything from it. **RESET CABLES** puts all the effects in a row again
+  - There is no feedback: a cable that would make a loop replaces the ones that cause it. They fade while you drag
+  - Effects that aren't connected from INPUT to OUTPUT are silent. Their cables are faded
+  - Parallel effects are lined up in time. The latency is the same for every patch
 - **Oscilloscope**: the output in orange over the original in cream. The original stands still, and the output slides as the pitch drifts
 
 Drag knobs in any direction, up or right to increase. Shift is fine control, double click resets, and clicking a value lets you type it.

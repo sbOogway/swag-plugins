@@ -1,9 +1,10 @@
 #pragma once
 
-// The worn Walkman look: chassis, knobs, WET/DRY switch and oscilloscope
+// The worn Walkman look: chassis, knobs, WET/DRY switch, cables and oscilloscope
 
 #include "IControl.h"
 #include "ISender.h"
+#include "PatchRouter.h"
 
 #include <algorithm>
 #include <array>
@@ -169,7 +170,7 @@ private:
   static void DrawTitledPlate(IGraphics& g, const TitledPlate& plate, uint32_t seed)
   {
     DrawPlate(g, plate.bounds, seed);
-    const IRECT titleBounds = plate.bounds.GetFromLeft(112.f).GetReducedFromLeft(16.f).GetReducedFromTop(18.f).GetFromTop(30.f);
+    const IRECT titleBounds = plate.bounds.GetFromLeft(126.f).GetReducedFromLeft(36.f).GetReducedFromTop(18.f).GetFromTop(30.f);
     g.DrawText(IText(plate.titleSize, kColorInk, FONT_LOGO, EAlign::Near, EVAlign::Middle), plate.title, titleBounds);
     DrawSpecks(g, titleBounds.GetMidVPadded(10.f), 50, kColorSilver, seed + 3);
   }
@@ -411,6 +412,404 @@ public:
 
 private:
   std::vector<Position> mPositions;
+};
+
+/** The sockets on the panels, and the cables between them. This is on top of everything, but only takes the mouse where it is needed.
+ * Drag from a jack to another to plug in a cable, and drag the end of a cable to move it, or drop it anywhere else to unplug it.
+ * Double click a jack to unplug everything from it. There is one value for each destination, which is a mask of the sources */
+class PatchCables final : public IControl
+{
+public:
+  /** The centers of the jacks of a node. For Patch::kIO, "in" is the plug-in's output and "out" is its input */
+  struct Sockets
+  {
+    float inX, inY, outX, outY;
+  };
+
+  PatchCables(const IRECT& bounds, const IRECT& resetBounds, int firstParamIdx, const std::array<Sockets, Patch::kNumNodes>& sockets)
+  : IControl(bounds, {firstParamIdx, firstParamIdx + 1, firstParamIdx + 2, firstParamIdx + 3, firstParamIdx + 4, firstParamIdx + 5, firstParamIdx + 6})
+  , mResetBounds(resetBounds)
+  , mSockets(sockets)
+  {
+    static_assert(Patch::kNumNodes == 7, "One parameter for each destination");
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    const bool dragging = mDrag.active;
+    const Patch shown = dragging ? PatchAfterDrag() : GetPatch();
+
+    for (int node = 0; node < Patch::kNumNodes; node++)
+    {
+      DrawJack(g, {node, false}, node == Patch::kIO ? "OUTPUT" : "IN");
+      DrawJack(g, {node, true}, node == Patch::kIO ? "INPUT" : "OUT");
+    }
+
+    g.FillRoundRect(COLOR_BLACK.WithOpacity(mMouseOverReset ? 0.5f : 0.25f), mResetBounds, 4.f);
+    g.DrawRoundRect(kColorSilver.WithOpacity(0.5f), mResetBounds, 4.f);
+    g.DrawText(IText(12.f, kColorSilver, FONT_PRINT), "RESET CABLES", mResetBounds);
+
+    for (int dst = 0; dst < Patch::kNumNodes; dst++)
+    {
+      for (int src = 0; src < Patch::kNumNodes; src++)
+      {
+        if (shown.Has(src, dst))
+          DrawCable(g, GetCurve(src, dst), src, shown.HasSound(src) && shown.IsHeard(dst) ? 0.85f : 0.35f);
+        else if (dragging && mDrag.patch.Has(src, dst))
+          DrawCable(g, GetCurve(src, dst), src, 0.15f); // will be unplugged
+      }
+    }
+
+    if (dragging && !mDrag.target.IsValid())
+    {
+      float x, y;
+      GetJackPosition(mDrag.from, x, y);
+      const IRECT area = mRECT.GetPadded(-6.f);
+      DrawCable(g, Curve::Hanging(x, y, Clip(mDrag.x, area.L, area.R), Clip(mDrag.y, area.T, area.B), 0.f, mRECT.B), mDrag.from.isOutput ? mDrag.from.node : -1, 1.f);
+    }
+  }
+
+  /** Cables hang over the other controls, which go first. The jacks and the button don't */
+  bool IsHit(float x, float y) const override
+  {
+    if (mResetBounds.Contains(x, y) || FindJack(x, y, kJackReach).IsValid())
+      return true;
+
+    int src = -1, dst = -1;
+    FindCable(GetPatch(), x, y, src, dst);
+
+    if (src < 0)
+      return false;
+
+    const IGraphics* pGraphics = GetUI();
+
+    for (int i = 0; i < pGraphics->NControls(); i++)
+    {
+      IControl* pControl = const_cast<IGraphics*>(pGraphics)->GetControl(i);
+
+      if (pControl != this && !pControl->GetIgnoreMouse() && !pControl->IsHidden() && pControl->IsHit(x, y))
+        return false;
+    }
+
+    return true;
+  }
+
+  void OnMouseDown(float x, float y, const IMouseMod& mod) override
+  {
+    if (mResetBounds.Contains(x, y))
+    {
+      SetPatch(Patch::Default());
+      return;
+    }
+
+    const Patch patch = GetPatch();
+    Jack jack = FindJack(x, y, kJackReach);
+
+    // An input jack with a cable: take the end out. A cable can be grabbed anywhere too, which is handy where several meet
+    int src = -1, dst = -1;
+
+    if (jack.IsValid() && !jack.isOutput)
+    {
+      dst = jack.node;
+
+      for (int i = 0; i < Patch::kNumNodes; i++)
+      {
+        if (patch.Has(i, dst))
+          src = i; // the last one is on top
+      }
+    }
+    else if (!jack.IsValid())
+    {
+      FindCable(patch, x, y, src, dst);
+
+      if (src < 0)
+        return;
+    }
+
+    mDrag = {};
+    mDrag.active = true;
+    mDrag.patch = patch;
+    mDrag.x = x;
+    mDrag.y = y;
+    mDrag.from = jack;
+
+    if (src >= 0)
+    {
+      mDrag.patch.Remove(src, dst);
+      mDrag.from = {src, true};
+    }
+
+    // Clicking a cable or jack without moving changes nothing
+    mDrag.target = src >= 0 ? Jack {dst, false} : Jack {};
+    mDrag.startX = x;
+    mDrag.startY = y;
+    SetDirty(false);
+  }
+
+  void OnMouseDrag(float x, float y, float dX, float dY, const IMouseMod& mod) override
+  {
+    if (!mDrag.active)
+      return;
+
+    MoveDrag(x, y);
+    SetDirty(false);
+  }
+
+  void OnMouseUp(float x, float y, const IMouseMod& mod) override
+  {
+    if (!mDrag.active)
+      return;
+
+    MoveDrag(x, y);
+    mDrag.active = false;
+    SetPatch(PatchAfterDrag());
+    SetDirty(false);
+  }
+
+  void OnMouseDblClick(float x, float y, const IMouseMod& mod) override
+  {
+    const Jack jack = FindJack(x, y, kJackReach);
+
+    if (!jack.IsValid())
+      return;
+
+    Patch patch = GetPatch();
+
+    for (int other = 0; other < Patch::kNumNodes; other++)
+      jack.isOutput ? patch.Remove(jack.node, other) : patch.Remove(other, jack.node);
+
+    // Unlike a click, IGraphics doesn't tell the host that this is a change by the user
+    for (int dst = 0; dst < Patch::kNumNodes; dst++)
+    {
+      if (patch.sources[dst] != GetMask(dst))
+        SetNonNormalizedValueFromUserInput(dst, patch.sources[dst]);
+    }
+  }
+
+  void OnMouseOver(float x, float y, const IMouseMod& mod) override
+  {
+    const Jack jack = FindJack(x, y, kJackReach);
+    const bool overReset = mResetBounds.Contains(x, y);
+
+    if (!(jack == mMouseOverJack) || overReset != mMouseOverReset)
+    {
+      mMouseOverJack = jack;
+      mMouseOverReset = overReset;
+      SetDirty(false);
+    }
+
+    IControl::OnMouseOver(x, y, mod);
+  }
+
+  void OnMouseOut() override
+  {
+    mMouseOverJack = {};
+    mMouseOverReset = false;
+    IControl::OnMouseOut();
+    SetDirty(false);
+  }
+
+private:
+  static constexpr float kJackReach = 13.f;
+  static constexpr float kDropReach = 22.f;
+
+  struct Jack
+  {
+    int node = -1;
+    bool isOutput = false; // where sound comes out, so INPUT has one
+
+    bool IsValid() const { return node >= 0; }
+    bool operator==(const Jack& other) const { return node == other.node && isOutput == other.isOutput; }
+  };
+
+  struct Drag
+  {
+    bool active = false;
+    bool moved = false;
+    Patch patch;  // without the cable that is being dragged
+    Jack from;    // the end that stays plugged in
+    Jack target;  // the jack under the mouse
+    float x = 0.f, y = 0.f, startX = 0.f, startY = 0.f;
+  };
+
+  /** A cable hanging between two points, as a cubic Bezier curve */
+  struct Curve
+  {
+    float x1, y1, x2, y2, c1x, c1y, c2x, c2y;
+
+    static Curve Hanging(float x1, float y1, float x2, float y2, float extraSag, float bottom)
+    {
+      const float sag = std::min(18.f + std::hypot(x2 - x1, y2 - y1) * 0.12f, 70.f) + extraSag;
+      const float side = std::fabs(x2 - x1) < 40.f ? 16.f + extraSag : 0.f; // a vertical cable bulges, to stay off the jacks between
+      const float lowest = bottom - 8.f;
+      return {x1, y1, x2, y2, x1 + (x2 - x1) * 0.12f - side, std::min(y1 + sag, lowest), x2 - (x2 - x1) * 0.12f - side, std::min(y2 + sag, lowest)};
+    }
+
+    void GetPoint(float t, float& x, float& y) const
+    {
+      const float u = 1.f - t;
+      x = u * u * u * x1 + 3.f * u * u * t * c1x + 3.f * u * t * t * c2x + t * t * t * x2;
+      y = u * u * u * y1 + 3.f * u * u * t * c1y + 3.f * u * t * t * c2y + t * t * t * y2;
+    }
+  };
+
+  int GetMask(int dst) const { return static_cast<int>(GetParam(dst)->FromNormalized(GetValue(dst)) + 0.5); }
+
+  Patch GetPatch() const
+  {
+    Patch patch;
+
+    for (int dst = 0; dst < Patch::kNumNodes; dst++)
+      patch.sources[dst] = GetMask(dst);
+
+    return patch.WithoutLoops();
+  }
+
+  /** Only during a click or drag, when IGraphics has told the host that the user is changing the parameters */
+  void SetPatch(const Patch& patch)
+  {
+    for (int dst = 0; dst < Patch::kNumNodes; dst++)
+      SetValueFromUserInput(GetParam(dst)->ToNormalized(patch.sources[dst]), dst);
+  }
+
+  void MoveDrag(float x, float y)
+  {
+    mDrag.x = x;
+    mDrag.y = y;
+    mDrag.moved |= std::hypot(x - mDrag.startX, y - mDrag.startY) > 4.f;
+
+    if (mDrag.moved)
+    {
+      const Jack jack = FindJack(x, y, kDropReach, !mDrag.from.isOutput);
+      const bool ownJack = jack.node == mDrag.from.node && jack.node != Patch::kIO;
+      mDrag.target = ownJack ? Jack {} : jack;
+    }
+  }
+
+  Patch PatchAfterDrag() const
+  {
+    if (!mDrag.target.IsValid())
+      return mDrag.patch;
+
+    return mDrag.from.isOutput ? mDrag.patch.WithCable(mDrag.from.node, mDrag.target.node) : mDrag.patch.WithCable(mDrag.target.node, mDrag.from.node);
+  }
+
+  void GetJackPosition(const Jack& jack, float& x, float& y) const
+  {
+    const Sockets& sockets = mSockets[jack.node];
+    x = jack.isOutput ? sockets.outX : sockets.inX;
+    y = jack.isOutput ? sockets.outY : sockets.inY;
+  }
+
+  Curve GetCurve(int src, int dst) const
+  {
+    float x1, y1, x2, y2;
+    GetJackPosition({src, true}, x1, y1);
+    GetJackPosition({dst, false}, x2, y2);
+    return Curve::Hanging(x1, y1, x2, y2, static_cast<float>((src * 5) % 7), mRECT.B); // so that they don't cover each other
+  }
+
+  Jack FindJack(float x, float y, float reach) const
+  {
+    const Jack out = FindJack(x, y, reach, true);
+    return out.IsValid() ? out : FindJack(x, y, reach, false);
+  }
+
+  Jack FindJack(float x, float y, float reach, bool isOutput) const
+  {
+    for (int node = 0; node < Patch::kNumNodes; node++)
+    {
+      float jackX, jackY;
+      GetJackPosition({node, isOutput}, jackX, jackY);
+
+      if (std::hypot(x - jackX, y - jackY) <= reach)
+        return {node, isOutput};
+    }
+
+    return {};
+  }
+
+  void FindCable(const Patch& patch, float x, float y, int& foundSrc, int& foundDst) const
+  {
+    float nearest = 6.f;
+
+    for (int dst = 0; dst < Patch::kNumNodes; dst++)
+    {
+      for (int src = 0; src < Patch::kNumNodes; src++)
+      {
+        if (!patch.Has(src, dst))
+          continue;
+
+        const Curve curve = GetCurve(src, dst);
+
+        for (int i = 0; i <= 200; i++)
+        {
+          float curveX, curveY;
+          curve.GetPoint(i / 200.f, curveX, curveY);
+          const float distance = std::hypot(x - curveX, y - curveY);
+
+          if (distance < nearest)
+          {
+            nearest = distance;
+            foundSrc = src;
+            foundDst = dst;
+          }
+        }
+      }
+    }
+  }
+
+  void DrawJack(IGraphics& g, const Jack& jack, const char* label) const
+  {
+    float x, y;
+    GetJackPosition(jack, x, y);
+
+    // The plug-in's own jacks are on the blue body
+    const IText text(12.f, jack.node == Patch::kIO ? kColorSilver : kColorInk, jack.node == Patch::kIO ? FONT_LOGO : FONT_PRINT);
+    g.DrawText(text, label, IRECT(x - 40.f, y - 26.f, x + 40.f, y - 12.f));
+
+    const bool target = mDrag.active && mDrag.target == jack;
+
+    if (target || (!mDrag.active && mMouseOverJack == jack))
+      g.FillCircle(kColorOrange.WithOpacity(0.6f), x, y, 13.f);
+
+    g.FillCircle(COLOR_BLACK.WithOpacity(0.3f), x, y + 1.f, 10.f);
+    g.FillCircle(IColor(255, 146, 147, 144), x, y, 9.f);
+    g.DrawCircle(COLOR_WHITE.WithOpacity(0.5f), x, y, 8.5f);
+    g.FillCircle(IColor(255, 20, 21, 24), x, y, 5.f);
+  }
+
+  /** @param src The color. -1 is for a cable that isn't plugged into an output yet */
+  static void DrawCable(IGraphics& g, const Curve& curve, int src, float opacity)
+  {
+    static const IColor kColors[Patch::kNumNodes] = {kColorOrange, IColor(255, 40, 150, 160), IColor(255, 196, 52, 44), IColor(255, 232, 190, 60),
+                                                     IColor(255, 92, 150, 72), IColor(255, 128, 84, 160), kColorCream};
+    const IColor color = src < 0 ? kColorSilver : kColors[src];
+
+    auto stroke = [&](float offsetY, const IColor& strokeColor, float thickness) {
+      IStrokeOptions options;
+      options.mCapOption = ELineCap::Round;
+      g.PathMoveTo(curve.x1, curve.y1 + offsetY);
+      g.PathCubicBezierTo(curve.c1x, curve.c1y + offsetY, curve.c2x, curve.c2y + offsetY, curve.x2, curve.y2 + offsetY);
+      g.PathStroke(strokeColor.WithOpacity(strokeColor.A / 255.f * opacity), thickness, options);
+    };
+
+    stroke(2.f, COLOR_BLACK.WithOpacity(0.25f), 6.f);
+    stroke(0.f, kColorInk, 6.f);
+    stroke(0.f, color, 4.f);
+
+    for (auto [x, y] : {std::pair {curve.x1, curve.y1}, {curve.x2, curve.y2}})
+    {
+      g.FillCircle(kColorInk.WithOpacity(opacity), x, y, 6.5f);
+      g.FillCircle(color.WithOpacity(opacity), x, y, 5.f);
+    }
+  }
+
+  IRECT mResetBounds;
+  std::array<Sockets, Patch::kNumNodes> mSockets;
+  Drag mDrag;
+  Jack mMouseOverJack;
+  bool mMouseOverReset = false;
 };
 
 /** An oscilloscope with the output in orange over the original sound in cream. It is triggered by the original,

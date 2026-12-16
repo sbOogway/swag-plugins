@@ -4,8 +4,10 @@
 // pitch shift (ratio = 1 - d(delay)/dt), so there are no grains or crossfades as in a pitch shifter.
 // The pitch always averages out to the original: it drifts around the note, it doesn't transpose it.
 //
-// It is followed by a jitter stage, which moves the timing randomly, earlier and later, by tube saturation, a
+// The other effects are a jitter stage, which moves the timing randomly, earlier and later, tube saturation with a
 // spring reverb, background noise and crackle that follow the volume of the sound, and tape dropouts.
+//
+// Each effect is compiled to a class of its own (see the end), and PatchRouter.h connects them.
 
 declare name "SwagHumanizer";
 declare options "[midi:off]";
@@ -22,7 +24,7 @@ rateSpeed    = hslider("[05]Rate LFO Speed [unit:Hz][scale:log]", 0.25, 0.05, 5,
 rateAmount   = hslider("[06]Rate LFO Amount [unit:%]", 0, 0, 100, 1);
 stereoSpeed  = hslider("[07]Stereo LFO Speed [unit:Hz][scale:log]", 0.25, 0.05, 5, 0.01);
 stereoAmount = hslider("[08]Stereo LFO Amount [unit:%]", 0, 0, 100, 1);
-dry          = checkbox("[09]Dry");
+dry          = checkbox("[09]Dry"); // used in C++
 // Jitter. Sound can only be moved earlier because all of it is delayed by the center, so that limits the depth
 jitterCenter  = hslider("[10]Jitter Center [unit:ms]", 5, 1, 20, 0.1);
 jitterDepth   = hslider("[11]Jitter Depth [unit:ms]", 0, 0, 20, 0.01);
@@ -210,6 +212,9 @@ with {
   };
 };
 
+// Must match SwagHumanizer.h. The tubes have this latency when they are off too, so that they line up with parallel effects
+kTubeLatency = 2;
+
 // Without a curve, so that it lines up with the tubes
 tubeClean = oversample(\(x, last).(0.5 * (x + last)));
 
@@ -239,8 +244,9 @@ with {
 tubes(l, r) = channel(l, tubeBiasOf(1009352464), tubeBiasOf(746239755)), channel(r, tubeBiasOf(536832885), tubeBiasOf(531956264))
 with {
   level = tubeMakeup * tubeSupply(l, r);
-  channel(x, biasA, biasB) = x + slew(0.02, (tubeDrive > 0) * (1 - tubeDry)) * (mixed - x)
+  channel(x, biasA, biasB) = off + slew(0.02, (tubeDrive > 0) * (1 - tubeDry)) * (mixed - off)
   with {
+    off = x @ kTubeLatency;
     clean = tubeClean(x);
     mixed = clean + slew(0.02, tubeMix) * (tubeTilt(tube(biasA, biasB, x) * level) - clean);
   };
@@ -369,13 +375,27 @@ with {
   c = 1 - exp(0 - 2 * ma.PI * min(16000, ma.SR * 0.4) * 40 ^ (0 - loss) / ma.SR);
 };
 
-//---------------------------------- Output ----------------------------------
+//--------------------------------- Modules ----------------------------------
 
-// The dry signal has the same latency as the effect, so that switching only changes the effect.
-// The crossfade avoids a click
-wetDry(in, w) = w + slew(0.005, dry) * ((in : de.fdelayltv(4, kMaxDelay, kCenter + centerSmooth)) - w);
+// The entry points, see scripts/compile-faust-win.bat and CMakeLists.txt. Each of them has all the widgets, also those it
+// doesn't use, so that the parameters have the same index everywhere
+widgets = drift + rate + stereo + driftSpeed + driftAmount + rateSpeed + rateAmount + stereoSpeed + stereoAmount + dry
+          + jitterCenter + jitterDepth + jitterRate + jitterMix + jitterStepped + jitterLink
+          + noiseLevel + noiseColor + noiseFade + noiseWidth
+          + tubeDrive + tubeType + tubeTone + tubeSag + tubeWear + tubeMix
+          + driftDry + jitterDry + noiseDry + tubeDry
+          + dropRate + dropDepth + dropLength + dropDry
+          + crackleLevel + crackleDensity + cracklePops + crackleDry
+          + springMix + springDecay + springTone + springDry + seed;
 
-effect(slope, smooth, stepped) = wet(excursion(slope)) : jitter(smooth, stepped);
+withWidgets(l, r) = attach(l, widgets), r;
 
-process(inL, inR) = (inL : effect(slopeL, smoothL, steppedL)), (inR : effect(slopeR, smoothR, steppedR))
-                    : tubes : springs : addNoise : addCrackle : dropout(698208788), dropout(820864577) : wetDry(inL), wetDry(inR);
+driftModule    = withWidgets : wet(excursion(slopeL)), wet(excursion(slopeR));
+jitterModule   = withWidgets : jitter(smoothL, steppedL), jitter(smoothR, steppedR);
+tubesModule    = withWidgets : tubes : springs;
+noiseModule    = withWidgets : addNoise;
+crackleModule  = withWidgets : addCrackle;
+dropoutsModule = withWidgets : dropout(698208788), dropout(820864577);
+
+// All of them in a row, to listen to this file in other Faust tools
+process = driftModule : jitterModule : tubesModule : noiseModule : crackleModule : dropoutsModule;

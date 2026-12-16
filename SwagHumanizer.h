@@ -2,6 +2,7 @@
 
 #include "IPlug_include_in_plug_hdr.h"
 #include "IPlugFaustGen.h"
+#include "PatchRouter.h"
 #include "WalkmanControls.h"
 
 using namespace iplug;
@@ -9,7 +10,7 @@ using namespace igraphics;
 
 const int kNumPresets = 1;
 
-// Initialized from the widgets in SwagHumanizer.dsp, which must be in the same order
+// Up to kPatch these are initialized from the widgets in SwagHumanizer.dsp, which must be in the same order
 enum EParams
 {
   kDrift = 0,
@@ -54,7 +55,9 @@ enum EParams
   kSpringDecay,
   kSpringTone,
   kSpringDry,
-  kNumParams
+  // The cables that are plugged into each module, in the order of EModule, and into the output. See Patch::sources
+  kPatch,
+  kNumParams = kPatch + Patch::kNumNodes
 };
 
 // IPlugFaust sends the bargraphs in SwagHumanizer.dsp to these, in the same order
@@ -80,23 +83,35 @@ public:
 #endif
   void OnParamChange(int paramIdx) override;
   void OnParamChangeUI(int paramIdx, EParamSource source) override;
+  int UnserializeState(const IByteChunk& chunk, int startPos) override;
 
 private:
   // The widget after the plug-in parameters in SwagHumanizer.dsp
-  static constexpr int kFaustSeed = kNumParams;
+  static constexpr int kFaustSeed = kPatch;
 
   // Must match kCenter in SwagHumanizer.dsp
   static constexpr double kLatencySeconds = 0.03;
+  static constexpr int kTubeLatency = 2;
 
   // Must match SwagHumanizer.dsp
   static constexpr double kNoiseOff = -72.;
   static constexpr double kCrackleOff = -60.;
 
-  /** The latency of the drift and jitter stages together. The second one depends on the Jitter Center parameter */
-  int CalculateLatency() const;
+  /** The latency of each module. For the jitter it depends on the Jitter Center parameter */
+  PatchRouter::Latencies CalculateLatencies() const;
+  int CalculateLatency() const { return PatchRouter::TotalLatency(CalculateLatencies()); }
+
+  Patch GetPatch() const;
 
   // Generated from SwagHumanizer.dsp at build time, see config/SwagHumanizer-win.props
-  FAUST_BLOCK(HumanizerDSP, mFaust, "", 0);
+  FAUST_BLOCK(DriftDSP, mDrift, "", 0);
+  FAUST_BLOCK(JitterDSP, mJitter, "", 0);
+  FAUST_BLOCK(TubesDSP, mTubes, "", 0);
+  FAUST_BLOCK(NoiseDSP, mNoise, "", 0);
+  FAUST_BLOCK(CrackleDSP, mCrackle, "", 0);
+  FAUST_BLOCK(DropoutsDSP, mDropouts, "", 0);
+  const std::array<IPlugFaust*, kNumModules> mModules {&mDrift, &mJitter, &mTubes, &mNoise, &mCrackle, &mDropouts}; // as EModule
+  PatchRouter mRouter;
   int mSeed;
   int mPendingLatency = 0; // used in OnIdle() to wait until the Jitter Center knob stops moving
   int mPendingLatencyTicks = 0;

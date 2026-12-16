@@ -8,9 +8,19 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
 : iplug::Plugin(info, MakeConfig(kNumParams, kNumPresets))
 , mSeed(static_cast<int>(std::random_device{}() >> 1) | 1)
 {
-  mFaust.SetMaxChannelCount(MaxNChannels(ERoute::kInput), MaxNChannels(ERoute::kOutput));
-  mFaust.Init();
-  mFaust.CreateIPlugParameters(this, 0, kNumParams);
+  // Every module has the same widgets, so each of them is linked to the same parameters
+  for (IPlugFaust* pModule : mModules)
+  {
+    pModule->SetMaxChannelCount(2, 2);
+    pModule->Init();
+    pModule->CreateIPlugParameters(this, 0, kPatch);
+  }
+
+  const char* patchNames[Patch::kNumNodes] = {"Cables to Drift", "Cables to Jitter", "Cables to Tubes", "Cables to Noise", "Cables to Crackle", "Cables to Dropouts", "Cables to Output"};
+
+  for (int dst = 0; dst < Patch::kNumNodes; dst++)
+    GetParam(kPatch + dst)->InitInt(patchNames[dst], Patch::Default().sources[dst], 0, Patch::kMaxMask, "", IParam::kFlagCannotAutomate);
+
   GetParam(kNoiseLevel)->SetDisplayText(kNoiseOff, "Off");
   GetParam(kTubeDrive)->SetDisplayText(0., "Off");
   GetParam(kDropoutDepth)->SetDisplayText(0., "Off");
@@ -62,7 +72,7 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     attachKnob(2, "STEREO", kStereo, kStereoLFOSpeed, kStereoLFOAmount, kCtrlTagStereoLive);
 
     // The small panels have a title, a row of knobs, and switches on the right
-    auto attachPanelKnob = [&](const IRECT& plate, int column, const char* label, int paramIdx, int ctrlTag = kNoTag, float spacing = 76.f, float left = 92.f) {
+    auto attachPanelKnob = [&](const IRECT& plate, int column, const char* label, int paramIdx, int ctrlTag = kNoTag, float spacing = 70.f, float left = 120.f) {
       const IRECT cell = plate.GetReducedFromLeft(left + column * spacing).GetFromLeft(spacing).GetPadded(0.f, -8.f, 0.f, -8.f);
       auto* pKnob = new WalkmanKnob(cell, paramIdx, label, 15.f, COLOR_WHITE);
       pGraphics->AttachControl(pKnob, ctrlTag);
@@ -81,15 +91,15 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     pGraphics->AttachControl(new SlideSwitch(jitterSwitches.GetGridCell(1, 2, 1).GetPadded(0.f, -2.f, 0.f, -2.f), kJitterLink, switchText,
                                              {{"L / R", kColorInk}, {"LINKED", kColorInk}}));
 
-    attachPanelKnob(noisePlate, 0, "Level", kNoiseLevel);
-    attachPanelKnob(noisePlate, 1, "Fade", kNoiseFade);
-    attachPanelKnob(noisePlate, 2, "Width", kNoiseWidth);
+    attachPanelKnob(noisePlate, 0, "Level", kNoiseLevel, kNoTag, 66.f);
+    attachPanelKnob(noisePlate, 1, "Fade", kNoiseFade, kNoTag, 66.f);
+    attachPanelKnob(noisePlate, 2, "Width", kNoiseWidth, kNoTag, 66.f);
     pGraphics->AttachControl(new SlideSwitch(noisePlate.GetFromRight(124.f).GetPadded(0.f, 0.f, -12.f, 0.f).GetMidVPadded(21.f), kNoiseColor, switchText,
                                              {{"WHITE", kColorInk}, {"PINK", kColorInk}, {"BROWN", kColorInk}}));
 
     const std::pair<const char*, int> tubeKnobs[] = {{"Drive", kTubeDrive}, {"Tone", kTubeTone}, {"Sag", kTubeSag}, {"Wear", kTubeWear}, {"Mix", kTubeMix}};
     for (int i = 0; i < 5; i++)
-      attachPanelKnob(tubePlate, i, tubeKnobs[i].first, tubeKnobs[i].second, kNoTag, 134.f);
+      attachPanelKnob(tubePlate, i, tubeKnobs[i].first, tubeKnobs[i].second, kNoTag, 130.f);
     pGraphics->AttachControl(new SlideSwitch(tubePlate.GetFromRight(204.f).GetPadded(0.f, 0.f, -24.f, 0.f).GetMidVPadded(21.f), kTubeType, switchText,
                                              {{"TRIODE", kColorInk}, {"PUSH-PULL", kColorInk}}));
 
@@ -100,7 +110,7 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     };
     int column = 0;
     for (auto [pPlate, label, paramIdx] : bottomKnobs)
-      attachPanelKnob(*pPlate, column++ % 3, label, paramIdx, kNoTag, 70.f, 110.f);
+      attachPanelKnob(*pPlate, column++ % 3, label, paramIdx, kNoTag, 70.f, 114.f);
 
     // Each panel can be bypassed, below its title. The main one has no title
     auto attachBypass = [&](const IRECT& bounds, int paramIdx) {
@@ -112,7 +122,16 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     for (auto [pPlate, paramIdx] : {std::pair{&jitterPlate, kJitterDry}, {&noisePlate, kNoiseDry}, {&tubePlate, kTubeDry}, {&dropoutPlate, kDropoutDry}, {&cracklePlate, kCrackleDry},
       //{&springPlate, kSpringDry}
       })
-      attachBypass(IRECT(pPlate->L + 16.f, pPlate->T + 55.f, pPlate->L + 84.f, pPlate->T + 93.f), paramIdx);
+      attachBypass(IRECT(pPlate->L + 36.f, pPlate->T + 55.f, pPlate->L + 104.f, pPlate->T + 93.f), paramIdx);
+
+    // Every panel has its input above its output on the left. The last one is the plug-in's output and input.
+    // Attached after the panels, because the cables hang over them
+    auto getSockets = [](const IRECT& plate) { return PatchCables::Sockets {plate.L + 18.f, plate.T + 35.f, plate.L + 18.f, plate.T + 83.f}; };
+    const std::array<PatchCables::Sockets, Patch::kNumNodes> sockets {{ // as EModule
+      {60.f, 194.f, 60.f, 258.f}, getSockets(jitterPlate), getSockets(tubePlate), getSockets(noisePlate), getSockets(cracklePlate), getSockets(dropoutPlate),
+      {520.f, 624.f, 520.f, 50.f}
+    }};
+    pGraphics->AttachControl(new PatchCables(bounds, IRECT(470.f, 656.f, 570.f, 676.f), kPatch, sockets));
 
     // Oscilloscope legend
     const IRECT legend(870.f, 795.f, 1016.f, 810.f);
@@ -128,7 +147,40 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
 
 void SwagHumanizer::OnParamChange(int paramIdx)
 {
-  mFaust.OnParamChange(paramIdx);
+  for (IPlugFaust* pModule : mModules)
+    pModule->OnParamChange(paramIdx);
+}
+
+int SwagHumanizer::UnserializeState(const IByteChunk& chunk, int startPos)
+{
+  // Projects saved by older versions have fewer parameters. Use the defaults for the rest, which sound the same as those versions
+  constexpr int size = static_cast<int>(sizeof(double));
+  const int nSaved = std::clamp((chunk.Size() - startPos) / size, 0, static_cast<int>(kNumParams));
+
+  if (nSaved == kNumParams)
+    return Plugin::UnserializeState(chunk, startPos);
+
+  IByteChunk completed;
+  completed.PutBytes(chunk.GetData() + startPos, nSaved * size);
+
+  for (int i = nSaved; i < kNumParams; i++)
+  {
+    const double value = GetParam(i)->GetDefault();
+    completed.Put(&value);
+  }
+
+  UnserializeParams(completed, 0);
+  return startPos + nSaved * size;
+}
+
+Patch SwagHumanizer::GetPatch() const
+{
+  Patch patch;
+
+  for (int dst = 0; dst < Patch::kNumNodes; dst++)
+    patch.sources[dst] = GetParam(kPatch + dst)->Int();
+
+  return patch;
 }
 
 void SwagHumanizer::OnParamChangeUI(int paramIdx, EParamSource source)
@@ -165,7 +217,8 @@ void SwagHumanizer::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
   for (int s = 0; s < nFrames; s++)
     mDryDelay[(mDryPos + s) & mask] = static_cast<float>(inputs[0][s]);
 
-  mFaust.ProcessBlock(inputs, outputs, nFrames);
+  mRouter.Process(inputs, outputs, nFrames, GetPatch(), CalculateLatencies(), GetParam(kDry)->Bool(),
+                  [this](int module, sample** in, sample** out, int n) { mModules[module]->ProcessBlock(in, out, n); });
   UpdateScope(outputs, nFrames);
 }
 
@@ -234,17 +287,26 @@ void SwagHumanizer::OnIdle()
   }
 }
 
-int SwagHumanizer::CalculateLatency() const
+PatchRouter::Latencies SwagHumanizer::CalculateLatencies() const
 {
-  // Each stage rounds to whole samples, like the DSP
+  // Each module rounds to whole samples, like the DSP
   const double sampleRate = GetSampleRate();
-  return static_cast<int>(kLatencySeconds * sampleRate + 0.5) + static_cast<int>(GetParam(kJitterCenter)->Value() * sampleRate / 1000. + 0.5);
+  PatchRouter::Latencies latencies {};
+  latencies[kModuleDrift] = static_cast<int>(kLatencySeconds * sampleRate + 0.5);
+  latencies[kModuleJitter] = static_cast<int>(GetParam(kJitterCenter)->Value() * sampleRate / 1000. + 0.5);
+  latencies[kModuleTubes] = kTubeLatency;
+  return latencies;
 }
 
 void SwagHumanizer::OnReset()
 {
-  mFaust.SetSampleRate(GetSampleRate());
-  mFaust.SetParameterValue(kFaustSeed, mSeed); // SetSampleRate() resets it
+  for (IPlugFaust* pModule : mModules)
+  {
+    pModule->SetSampleRate(GetSampleRate());
+    pModule->SetParameterValue(kFaustSeed, mSeed); // SetSampleRate() resets it
+  }
+
+  mRouter.Reset(GetSampleRate(), GetPatch(), GetParam(kDry)->Bool());
   mScopeStep = std::max(1, static_cast<int>(0.021 * GetSampleRate() / ScopeFrame::kNumPoints + 0.5)); // about 21 ms
   mScopePos = -1;
   mScopeWait = 0;
