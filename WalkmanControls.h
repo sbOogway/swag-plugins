@@ -89,12 +89,17 @@ inline void DrawScrew(IGraphics& g, float x, float y, float angle)
 class WalkmanChassis final : public IControl
 {
 public:
-  WalkmanChassis(const IRECT& bounds, const IRECT& faceplate, const IRECT& jitterPlate, const IRECT& noisePlate, const IRECT& tubePlate)
+  struct TitledPlate
+  {
+    IRECT bounds;
+    const char* title; // a string literal
+    float titleSize = 20.f;
+  };
+
+  WalkmanChassis(const IRECT& bounds, const IRECT& faceplate, const std::vector<TitledPlate>& plates)
   : IControl(bounds)
   , mFaceplate(faceplate)
-  , mJitterPlate(jitterPlate)
-  , mNoisePlate(noisePlate)
-  , mTubePlate(tubePlate)
+  , mPlates(plates)
   {
     mIgnoreMouse = true;
   }
@@ -155,16 +160,17 @@ private:
     // The fourth one fell out
     g.FillCircle(COLOR_BLACK.WithOpacity(0.75f), screws.R, screws.B, 4.f);
 
-    DrawTitledPlate(g, mJitterPlate, "JITTER", 4321);
-    DrawTitledPlate(g, mNoisePlate, "NOISE", 8765);
-    DrawTitledPlate(g, mTubePlate, "TUBES", 2468);
+    uint32_t seed = 4321;
+
+    for (const TitledPlate& plate : mPlates)
+      DrawTitledPlate(g, plate, seed += 4444);
   }
 
-  static void DrawTitledPlate(IGraphics& g, const IRECT& r, const char* title, uint32_t seed)
+  static void DrawTitledPlate(IGraphics& g, const TitledPlate& plate, uint32_t seed)
   {
-    DrawPlate(g, r, seed);
-    const IRECT titleBounds = r.GetFromLeft(88.f).GetReducedFromLeft(16.f).GetReducedFromTop(18.f).GetFromTop(30.f);
-    g.DrawText(IText(20.f, kColorInk, FONT_LOGO, EAlign::Near, EVAlign::Middle), title, titleBounds);
+    DrawPlate(g, plate.bounds, seed);
+    const IRECT titleBounds = plate.bounds.GetFromLeft(112.f).GetReducedFromLeft(16.f).GetReducedFromTop(18.f).GetFromTop(30.f);
+    g.DrawText(IText(plate.titleSize, kColorInk, FONT_LOGO, EAlign::Near, EVAlign::Middle), plate.title, titleBounds);
     DrawSpecks(g, titleBounds.GetMidVPadded(10.f), 50, kColorSilver, seed + 3);
   }
 
@@ -188,7 +194,8 @@ private:
     g.DrawRoundRect(COLOR_BLACK.WithOpacity(0.35f), r, 8.f);
   }
 
-  IRECT mFaceplate, mJitterPlate, mNoisePlate, mTubePlate;
+  IRECT mFaceplate;
+  std::vector<TitledPlate> mPlates;
   ILayerPtr mLayer;
 };
 

@@ -13,6 +13,9 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
   mFaust.CreateIPlugParameters(this, 0, kNumParams);
   GetParam(kNoiseLevel)->SetDisplayText(kNoiseOff, "Off");
   GetParam(kTubeDrive)->SetDisplayText(0., "Off");
+  GetParam(kDropoutDepth)->SetDisplayText(0., "Off");
+  GetParam(kCrackleLevel)->SetDisplayText(kCrackleOff, "Off");
+  GetParam(kSpringMix)->SetDisplayText(0., "Off");
 
 #if IPLUG_EDITOR // http://bit.ly/2S64BDd
   mMakeGraphicsFunc = [&]() {
@@ -32,10 +35,17 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     const IRECT jitterPlate(20.f, 340.f, 562.f, 450.f);
     const IRECT noisePlate(572.f, 340.f, 1020.f, 450.f);
     const IRECT tubePlate(20.f, 460.f, 1020.f, 570.f);
-    pGraphics->AttachControl(new WalkmanChassis(bounds, faceplate, jitterPlate, noisePlate, tubePlate));
+    const IRECT bottomRow(20.f, 580.f, 1020.f, 690.f);
+    const IRECT dropoutPlate = bottomRow.GetFromLeft(326.f);
+    const IRECT cracklePlate = bottomRow.GetMidHPadded(163.f);
+    //const IRECT springPlate = bottomRow.GetFromRight(326.f);
+    pGraphics->AttachControl(new WalkmanChassis(bounds, faceplate, {{jitterPlate, "JITTER"}, {noisePlate, "NOISE"}, {tubePlate, "TUBES"},
+                                                                    {dropoutPlate, "DROPOUTS", 15.f}, {cracklePlate, "CRACKLE", 15.f},
+      //{springPlate, "SPRING", 15.f}
+      }));
     pGraphics->AttachControl(new SlideSwitch(IRECT(888.f, 14.f, 1012.f, 72.f), kDry, IText(17.f, kColorSilver.WithOpacity(0.45f), FONT_LOGO),
                                              {{"WET", kColorOrange}, {"DRY", kColorCream, true}}));
-    pGraphics->AttachControl(new Oscilloscope(IRECT(20.f, 580.f, 1020.f, 674.f)), kCtrlTagScope);
+    pGraphics->AttachControl(new Oscilloscope(IRECT(20.f, 700.f, 1020.f, 794.f)), kCtrlTagScope);
 
     auto attachKnob = [&](int column, const char* label, int paramIdx, int speedParamIdx, int amountParamIdx, int liveTag) {
       const IRECT cell = faceplate.GetGridCell(column, 1, 3).GetPadded(-8.f);
@@ -52,8 +62,8 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     attachKnob(2, "STEREO", kStereo, kStereoLFOSpeed, kStereoLFOAmount, kCtrlTagStereoLive);
 
     // The small panels have a title, a row of knobs, and switches on the right
-    auto attachPanelKnob = [&](const IRECT& plate, int column, const char* label, int paramIdx, int ctrlTag = kNoTag, float spacing = 76.f) {
-      const IRECT cell = plate.GetReducedFromLeft(92.f + column * spacing).GetFromLeft(spacing).GetPadded(0.f, -8.f, 0.f, -8.f);
+    auto attachPanelKnob = [&](const IRECT& plate, int column, const char* label, int paramIdx, int ctrlTag = kNoTag, float spacing = 76.f, float left = 92.f) {
+      const IRECT cell = plate.GetReducedFromLeft(left + column * spacing).GetFromLeft(spacing).GetPadded(0.f, -8.f, 0.f, -8.f);
       auto* pKnob = new WalkmanKnob(cell, paramIdx, label, 15.f, COLOR_WHITE);
       pGraphics->AttachControl(pKnob, ctrlTag);
       return pKnob;
@@ -83,6 +93,15 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     pGraphics->AttachControl(new SlideSwitch(tubePlate.GetFromRight(204.f).GetPadded(0.f, 0.f, -24.f, 0.f).GetMidVPadded(21.f), kTubeType, switchText,
                                              {{"TRIODE", kColorInk}, {"PUSH-PULL", kColorInk}}));
 
+    const std::tuple<const IRECT*, const char*, int> bottomKnobs[] = {
+      {&dropoutPlate, "Rate", kDropoutRate}, {&dropoutPlate, "Depth", kDropoutDepth}, {&dropoutPlate, "Length", kDropoutLength},
+      {&cracklePlate, "Level", kCrackleLevel}, {&cracklePlate, "Density", kCrackleDensity}, {&cracklePlate, "Pops", kCracklePops},
+      //{&springPlate, "Mix", kSpringMix}, {&springPlate, "Decay", kSpringDecay}, {&springPlate, "Tone", kSpringTone}
+    };
+    int column = 0;
+    for (auto [pPlate, label, paramIdx] : bottomKnobs)
+      attachPanelKnob(*pPlate, column++ % 3, label, paramIdx, kNoTag, 70.f, 110.f);
+
     // Each panel can be bypassed, below its title. The main one has no title
     auto attachBypass = [&](const IRECT& bounds, int paramIdx) {
       pGraphics->AttachControl(new SlideSwitch(bounds, paramIdx, switchText, {{"WET", kColorInk}, {"DRY", kColorInk, true}}));
@@ -90,17 +109,19 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
 
     attachBypass(IRECT(46.f, 102.f, 114.f, 140.f), kDriftDry);
 
-    for (auto [pPlate, paramIdx] : {std::pair{&jitterPlate, kJitterDry}, {&noisePlate, kNoiseDry}, {&tubePlate, kTubeDry}})
+    for (auto [pPlate, paramIdx] : {std::pair{&jitterPlate, kJitterDry}, {&noisePlate, kNoiseDry}, {&tubePlate, kTubeDry}, {&dropoutPlate, kDropoutDry}, {&cracklePlate, kCrackleDry},
+      //{&springPlate, kSpringDry}
+      })
       attachBypass(IRECT(pPlate->L + 16.f, pPlate->T + 55.f, pPlate->L + 84.f, pPlate->T + 93.f), paramIdx);
 
     // Oscilloscope legend
-    const IRECT legend(870.f, 675.f, 1016.f, 690.f);
+    const IRECT legend(870.f, 795.f, 1016.f, 810.f);
     pGraphics->AttachControl(new ITextControl(legend.GetFromRight(60.f), "ORIGINAL", IText(12.f, kColorCream, FONT_PRINT, EAlign::Far)));
     pGraphics->AttachControl(new ITextControl(legend.GetReducedFromRight(60.f), "OUTPUT", IText(12.f, kColorOrange, FONT_PRINT, EAlign::Far)));
 
     WDL_String buildInfoStr;
     GetBuildInfoStr(buildInfoStr, __DATE__, __TIME__);
-    pGraphics->AttachControl(new ITextControl(IRECT(24.f, 675.f, 500.f, 690.f), buildInfoStr.Get(), IText(11.f, kColorSilver.WithOpacity(0.6f), FONT_PRINT, EAlign::Near)));
+    pGraphics->AttachControl(new ITextControl(IRECT(24.f, 795.f, 500.f, 810.f), buildInfoStr.Get(), IText(11.f, kColorSilver.WithOpacity(0.6f), FONT_PRINT, EAlign::Near)));
   };
 #endif
 }

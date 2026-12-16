@@ -42,6 +42,18 @@ enum EParams
   kJitterDry,
   kNoiseDry,
   kTubeDry,
+  kDropoutRate,
+  kDropoutDepth,
+  kDropoutLength,
+  kDropoutDry,
+  kCrackleLevel,
+  kCrackleDensity,
+  kCracklePops,
+  kCrackleDry,
+  kSpringMix,
+  kSpringDecay,
+  kSpringTone,
+  kSpringDry,
   kNumParams
 };
 
@@ -76,8 +88,9 @@ private:
   // Must match kCenter in SwagHumanizer.dsp
   static constexpr double kLatencySeconds = 0.03;
 
-  // Must match kNoiseOff in SwagHumanizer.dsp
+  // Must match SwagHumanizer.dsp
   static constexpr double kNoiseOff = -72.;
+  static constexpr double kCrackleOff = -60.;
 
   /** The latency of the drift and jitter stages together. The second one depends on the Jitter Center parameter */
   int CalculateLatency() const;

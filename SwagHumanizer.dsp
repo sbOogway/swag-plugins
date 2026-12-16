@@ -4,8 +4,8 @@
 // pitch shift (ratio = 1 - d(delay)/dt), so there are no grains or crossfades as in a pitch shifter.
 // The pitch always averages out to the original: it drifts around the note, it doesn't transpose it.
 //
-// It is followed by a jitter stage, which moves the timing randomly, earlier and later, by tube saturation, and by
-// background noise that follows the volume of the sound.
+// It is followed by a jitter stage, which moves the timing randomly, earlier and later, by tube saturation, a
+// spring reverb, background noise and crackle that follow the volume of the sound, and tape dropouts.
 
 declare name "SwagHumanizer";
 declare options "[midi:off]";
@@ -45,18 +45,31 @@ driftDry  = checkbox("[26]Drift Dry");
 jitterDry = checkbox("[27]Jitter Dry");
 noiseDry  = checkbox("[28]Noise Dry");
 tubeDry   = checkbox("[29]Tube Dry");
+dropRate   = hslider("[30]Dropout Rate [unit:Hz][scale:log]", 0.5, 0.05, 5, 0.01);
+dropDepth  = hslider("[31]Dropout Depth [unit:%]", 0, 0, 100, 1) / 100; // off at the minimum
+dropLength = hslider("[32]Dropout Length [unit:ms][scale:log]", 150, 1, 1000, 1) / 1000;
+dropDry    = checkbox("[33]Dropout Dry");
+crackleLevel   = hslider("[34]Crackle Level [unit:dB]", kCrackleOff, kCrackleOff, -6, 0.1); // off at the minimum
+crackleDensity = hslider("[35]Crackle Density [unit:Hz][scale:log]", 12, 1, 100, 0.1);
+cracklePops    = hslider("[36]Crackle Pops [unit:%]", 40, 0, 100, 1) / 100;
+crackleDry     = checkbox("[37]Crackle Dry");
+springMix   = hslider("[38]Spring Mix [unit:%]", 0, 0, 100, 1) / 100; // off at the minimum
+springDecay = hslider("[39]Spring Decay [unit:s][scale:log]", 2, 0.5, 6, 0.01);
+springTone  = hslider("[40]Spring Tone [unit:Hz][scale:log]", 3000, 800, 4500, 1);
+springDry   = checkbox("[41]Spring Dry");
 // Not a plug-in parameter: set from C++, so that every instance drifts differently
-seed         = nentry("[30]Seed [hidden:1]", 1, 1, 2147483647, 1);
+seed         = nentry("[42]Seed [hidden:1]", 1, 1, 2147483647, 1);
 
 // The modulated knob positions, for the UI. The order matches ECtrlTags in SwagHumanizer.h
-driftLive  = hbargraph("[31]Drift Live", 0, 1);
-rateLive   = hbargraph("[32]Rate Live", 0, 1);
-stereoLive = hbargraph("[33]Stereo Live", 0, 1);
+driftLive  = hbargraph("[43]Drift Live", 0, 1);
+rateLive   = hbargraph("[44]Rate Live", 0, 1);
+stereoLive = hbargraph("[45]Stereo Live", 0, 1);
 
 kMaxDrift = 25;
 kMinRate = 0.5;
 kMaxRate = 8;
 kNoiseOff = -72; // must match SwagHumanizer.h
+kCrackleOff = -60; // this one too
 
 // Must match kLatencySeconds in SwagHumanizer.h
 kCenter = int(0.03 * ma.SR + 0.5);
@@ -103,7 +116,8 @@ with {
 randomSmooth(rate, s) = random(rate, s) : _, !;
 randomStepped(rate, s) = random(rate, s) : !, _;
 
-// As an integer, so that adding an offset wraps around
+// As an integer, so that adding an offset wraps around. The offsets give unrelated random signals as long as the difference
+// between any two isn't a multiple of a large power of 2
 seedInt = int(seed);
 
 // Drift and Stereo scale the slope (the pitch), and the delay is the sum of that. So moving them, however
@@ -111,7 +125,7 @@ seedInt = int(seed);
 // The slope's RMS is about 0.47 * rateMod, so the drift in cents is roughly 2 standard deviations
 slope(s) = randomSmooth(rateMod, s) <: _ - _';
 slopeL = slope(seedInt);
-slopeR = slopeL + stereoMod * (slope(seedInt + 715827883) - slopeL);
+slopeR = slopeL + stereoMod * (slope(seedInt + 831349823) - slopeL);
 depth = (2 ^ (driftMod / 1200) - 1) / rateMod * ma.SR;
 
 // A leaky sum, so that the delay returns to the center instead of wandering off. The limit is rarely reached,
@@ -133,8 +147,8 @@ centerSmooth = slew(0.05, centerFrames);
 kMinJitterDelay = 2;
 depthFrames = min(jitterDepth * ma.SR / 1000, centerFrames);
 
-jitterSeedL = seedInt + 357913942;
-jitterSeedR = seedInt + 1431655766;
+jitterSeedL = seedInt + 784803167;
+jitterSeedR = seedInt + 867050046;
 smoothL = randomSmooth(jitterRate, jitterSeedL);
 smoothR = randomSmooth(jitterRate, jitterSeedR) : \(r).(r + slew(0.05, jitterLink) * (smoothL - r));
 steppedL = randomStepped(jitterRate, jitterSeedL);
@@ -222,7 +236,7 @@ with {
   g = ba.db2linear(7.5 * slew(0.02, tubeTone));
 };
 
-tubes(l, r) = channel(l, tubeBiasOf(536870923), tubeBiasOf(894784871)), channel(r, tubeBiasOf(1252698793), tubeBiasOf(1968526673))
+tubes(l, r) = channel(l, tubeBiasOf(1009352464), tubeBiasOf(746239755)), channel(r, tubeBiasOf(536832885), tubeBiasOf(531956264))
 with {
   level = tubeMakeup * tubeSupply(l, r);
   channel(x, biasA, biasB) = x + slew(0.02, (tubeDrive > 0) * (1 - tubeDry)) * (mixed - x)
@@ -245,8 +259,8 @@ with {
   brown = fi.lowpass(1, 40) : fi.highpass(1, 20) : *(84.369 * perHz * fade(2));
 };
 
-noiseA = colorNoise(seedInt + 1073741827);
-noiseB = colorNoise(seedInt + 1789569707);
+noiseA = colorNoise(seedInt + 150621079);
+noiseB = colorNoise(seedInt + 742056661);
 
 // The left and right go from identical to unrelated, at a constant volume
 noiseL = noiseA;
@@ -255,16 +269,104 @@ with {
   angle = slew(0.02, noiseWidth) * ma.PI / 2;
 };
 
-// The peak level of the sound, falling by 60 dB in noiseFade seconds
-follow(x) = (\(y).(max(x, y * ba.tau2pole(noiseFade / log(1000)) * (y > 1e-7)))) ~ _ : si.smooth(ba.tau2pole(0.005));
+// The peak level of the sound, falling by 60 dB in `fade` seconds
+follow(fade, x) = (\(y).(max(x, y * ba.tau2pole(fade / log(1000)) * (y > 1e-7)))) ~ _ : si.smooth(ba.tau2pole(0.005));
 
 // The noise is at its full level when the sound peaks at -12 dB or above, and proportionally quieter below that
-noiseGain(l, r) = min(1, follow(max(abs(l), abs(r))) / ba.db2linear(-12))
+noiseGain(l, r) = min(1, follow(noiseFade, max(abs(l), abs(r))) / ba.db2linear(-12))
                   * slew(0.02, ba.db2linear(noiseLevel) * (noiseLevel > kNoiseOff) * (1 - noiseDry));
 
 addNoise(l, r) = l + g * noiseL, r + g * noiseR
 with {
   g = noiseGain(l, r);
+};
+
+//---------------------------------- Spring ----------------------------------
+
+// High frequencies travel along a spring more slowly than low ones, so a hit turns into a chirp that bounces back and forth.
+// After Valimaki, Parker and Abel, "Parametric Spring Reverberation Effect": stretched allpass filters in a feedback loop
+
+kSpringTop = 4500; // the chirps slow down towards this frequency, and there is nothing above it
+kSpringStages = 70;
+kSpringA = 0.62;
+springStretch = int(ma.SR / (2 * kSpringTop) + 0.5);
+
+dispersion = seq(i, kSpringStages, stage)
+with {
+  stage(x) = kSpringA * x + delayed(x) : (+ ~ (delayedBack : *(0 - kSpringA)));
+  delayed = de.delay(32, springStretch);
+  delayedBack = de.delay(32, springStretch - 1);
+};
+
+// `length` is the time of one bounce in seconds. It moves a little, which makes the tail less metallic
+spring(length, s, x) = x * sqrt(1 - g * g) : (+ : dispersion : fi.dcblockerat(40) : bounce) ~ *(0 - g)
+with {
+  bounce = de.fdelay(16384, (length + 0.0002 * randomSmooth(1.3, seedInt + s)) * ma.SR);
+  g = 10 ^ (-3 * length / slew(0.05, springDecay));
+};
+
+// Like a real tank this has one input, and two springs of different lengths. They are spread over the left and right
+springReverb(l, r) = outL, outR
+with {
+  in = (l + r) * 0.5 : fi.highpass(1, 120) : fi.lowpass(4, kSpringTop * 0.9);
+  a = in : spring(0.0411, 96388729);
+  b = in : spring(0.0533, 609382311);
+  out(x) = x : fi.lowpass(2, slew(0.05, springTone)) : *(1.6);
+  outL = a + 0.35 * b : out;
+  outR = b + 0.35 * a : out;
+};
+
+// Up to 50% the reverb is added, and above that the direct sound fades out
+springs(l, r) = l, r, springReverb(l, r) : \(l, r, wetL, wetR).(l * direct + wetL * wetGain, r * direct + wetR * wetGain)
+with {
+  m = slew(0.02, springMix * (1 - springDry));
+  direct = min(1, 2 - 2 * m);
+  wetGain = min(1, 2 * m);
+};
+
+//---------------------------------- Crackle ---------------------------------
+
+// 1 at random moments, `perSecond` times per second on average
+randomTick(perSecond, s) = (noise(seedInt + s) + 1) * 0.5 < perSecond / ma.SR;
+// A new random value in [0, 1] at each tick
+randomAt(tick, s) = (\(y).(select2(tick, y, (noise(seedInt + s) + 1) * 0.5))) ~ _;
+
+// Vinyl: many tiny ticks, different on the left and right, and a few low pops somewhere between them
+addCrackle(l, r) = l + g * (ticks(868804540, 1222368197) + pops * cos(pan)), r + g * (ticks(945408536, 997119735) + pops * sin(pan))
+with {
+  g = min(1, follow(1, max(abs(l), abs(r))) / ba.db2linear(-12))
+      * slew(0.02, ba.db2linear(crackleLevel) * (crackleLevel > kCrackleOff) * (1 - crackleDry));
+  perImpulse = ma.SR / 48000; // an impulse is shorter at higher sample rates
+  // Most are quiet and a few are loud
+  ticks(s1, s2) = randomTick(crackleDensity, s1) * (0.06 + 0.94 * u ^ 5) * sign(u) * perImpulse : fi.highpass(1, 900) : fi.lowpass(2, 6000) : *(3.2)
+  with {
+    u = (noise(seedInt + s2) + 1) * 0.5;
+  };
+  sign(u) = select2(ma.frac(u * 1024) < 0.5, 1, -1);
+  popTick = randomTick(crackleDensity * 0.06, 28611306);
+  popSize = randomAt(popTick, 292482253);
+  pan = randomAt(popTick, 1162953060) * ma.PI / 2;
+  pops = popTick * (0.4 + 0.6 * popSize) * sign(popSize) * perImpulse * slew(0.02, cracklePops)
+         : fi.resonlp(650, 1.2, 1) : fi.highpass(1, 60) : *(23);
+};
+
+//--------------------------------- Dropouts ---------------------------------
+
+// Damaged tape loses contact with the head: the treble goes first, and then the level. The sides do so independently
+dropout(s, x) = (x + min(1, 4 * loss) * (dull - x)) * (1 - loss ^ 1.5)
+with {
+  tick = randomTick(dropRate, s);
+  size = randomAt(tick, s + 346111282);
+  long = 0.5 + randomAt(tick, s + 295509038);
+  // Counts down to the end of the dropout
+  remaining = (\(y).(select2(tick, max(0, y - 1), dropLength * long * ma.SR))) ~ _;
+  edge = si.smooth(ba.tau2pole(0.002 + 0.04 * dropLength));
+  // Ragged, as the contact flutters
+  flutter = 1 - 0.25 * (1 + randomSmooth(25, seedInt + s + 161461517));
+  loss = (remaining > 0) * (0.6 + 0.4 * size) : edge : edge : *(flutter + (1 - flutter) * dropDepth) : *(slew(0.02, dropDepth * (1 - dropDry))) : min(1);
+  // A one-pole lowpass from 16 kHz down to 400 Hz
+  dull = x : (\(y, in).(y + c * (in - y))) ~ _;
+  c = 1 - exp(0 - 2 * ma.PI * min(16000, ma.SR * 0.4) * 40 ^ (0 - loss) / ma.SR);
 };
 
 //---------------------------------- Output ----------------------------------
@@ -276,4 +378,4 @@ wetDry(in, w) = w + slew(0.005, dry) * ((in : de.fdelayltv(4, kMaxDelay, kCenter
 effect(slope, smooth, stepped) = wet(excursion(slope)) : jitter(smooth, stepped);
 
 process(inL, inR) = (inL : effect(slopeL, smoothL, steppedL)), (inR : effect(slopeR, smoothR, steppedR))
-                    : tubes : addNoise : wetDry(inL), wetDry(inR);
+                    : tubes : springs : addNoise : addCrackle : dropout(698208788), dropout(820864577) : wetDry(inL), wetDry(inR);

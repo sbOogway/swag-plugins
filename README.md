@@ -23,6 +23,14 @@ Humanizes audio with slow random pitch drift. The DSP is written in Faust (`Swag
   - **Fade**: how long it takes to fall by 60 dB when the sound stops
   - **Width**: from mono to unrelated noise on the left and right
   - **WHITE / PINK / BROWN**: matched to sound equally loud
+- **Dropouts**: damaged tape that briefly loses treble and volume, separately on the left and right. Off while Depth is 0
+  - **Rate / Depth / Length**: how often, how far and how long, on average
+- **Crackle**: vinyl ticks and pops that fade out with the sound. Off while Level is at the minimum
+  - **Level / Density**: how loud the loudest ticks are, and how many per second
+  - **Pops**: the level of the less frequent, lower pops
+- **Spring**: a vintage spring reverb. Off while Mix is 0
+  - **Mix**: adds reverb up to 50%, then fades out the direct sound
+  - **Decay / Tone**: how long it rings, and how dark it is
 - **Oscilloscope**: the output in orange over the original in cream. The original stands still, and the output slides as the pitch drifts
 
 Drag knobs in any direction, up or right to increase. Shift is fine control, double click resets, and clicking a value lets you type it.
