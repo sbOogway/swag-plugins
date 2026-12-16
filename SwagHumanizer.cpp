@@ -36,8 +36,8 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     const IRECT noisePlate(572.f, 340.f, 1020.f, 450.f);
     const IRECT tubePlate(20.f, 460.f, 1020.f, 570.f);
     const IRECT bottomRow(20.f, 580.f, 1020.f, 690.f);
-    const IRECT dropoutPlate = bottomRow.GetFromLeft(326.f);
-    const IRECT cracklePlate = bottomRow.GetMidHPadded(163.f);
+    const IRECT dropoutPlate = bottomRow.GetFromLeft(333.f);
+    const IRECT cracklePlate = bottomRow.GetFromRight(333.f);
     //const IRECT springPlate = bottomRow.GetFromRight(326.f);
     pGraphics->AttachControl(new WalkmanChassis(bounds, faceplate, {{jitterPlate, "JITTER"}, {noisePlate, "NOISE"}, {tubePlate, "TUBES"},
                                                                     {dropoutPlate, "DROPOUTS", 15.f}, {cracklePlate, "CRACKLE", 15.f},
