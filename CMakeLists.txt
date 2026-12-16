@@ -27,6 +27,7 @@ iplug_add_plugin(${PROJECT_NAME}
     SwagHumanizer.cpp
     SwagHumanizer.h
     SwagHumanizer.dsp
+    WalkmanControls.h
     resources/resource.h
   RESOURCES
     resources/fonts/Roboto-Regular.ttf
