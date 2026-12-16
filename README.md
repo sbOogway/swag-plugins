@@ -6,7 +6,12 @@ Humanizes audio with slow random pitch drift. The DSP is written in Faust (`Swag
 - **Stereo**: 0% = left and right drift together, 100% = independently
 - **LFO Speed / LFO Amount**: a sine LFO for each knob. The orange dot shows the value after the LFO
 - **WET / DRY**: compare with the unprocessed signal, at the same latency
-- **Waveform**: the last 4 seconds, output in orange over the original in cream
+- **Jitter**: moves the timing randomly, earlier and later. Off while Depth is 0
+  - **Center**: the lookahead, which limits how much earlier the sound can get. It adds latency
+  - **Depth / Rate**: how far and how often the timing moves. Depth has no effect above Center
+  - **SMOOTH / STEPPED**: tape-like wow and flutter, or jumps without pitch changes
+  - **L / R / LINKED**: independent or identical jitter on the left and right
+- **Oscilloscope**: the output in orange over the original in cream. The original stands still, and the output slides as the pitch drifts
 
 Drag knobs in any direction, up or right to increase. Shift is fine control, double click resets, and clicking a value lets you type it.
 

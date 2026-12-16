@@ -1,6 +1,6 @@
 #pragma once
 
-// The worn Walkman look: chassis, knobs, tape window, WET/DRY switch and waveform display
+// The worn Walkman look: chassis, knobs, WET/DRY switch and oscilloscope
 
 #include "IControl.h"
 #include "ISender.h"
@@ -16,7 +16,6 @@ BEGIN_IGRAPHICS_NAMESPACE
 // Font IDs, loaded in SwagHumanizer.cpp
 #define FONT_PRINT "Roboto-Regular"
 #define FONT_LOGO "Walkman-Logo"
-#define FONT_HANDWRITING "Walkman-Handwriting"
 
 const IColor kColorBlue(255, 62, 88, 122);
 const IColor kColorBlueDark(255, 38, 55, 80);
@@ -26,18 +25,16 @@ const IColor kColorCream(255, 226, 216, 190);
 const IColor kColorOrange(255, 240, 120, 30);
 const IColor kColorGlass(255, 20, 20, 22);
 
-/** One column of the waveform display: the range of the signals during kWavePeakSeconds */
-struct WavePeak
+/** What the oscilloscope shows at one moment. Both signals start at the same time, when the original crosses zero */
+struct ScopeFrame
 {
-  float dryMin = 0.f, dryMax = 0.f;
-  float wetMin = 0.f, wetMax = 0.f;
-
-  bool IsSilent() const { return std::max({-dryMin, dryMax, -wetMin, wetMax}) < 0.001f; }
+  static constexpr int kNumPoints = 512;
+  std::array<float, kNumPoints> dry {};
+  std::array<float, kNumPoints> wet {};
 };
 
-constexpr double kWavePeakSeconds = 0.01;
-using WaveSender = ISender<1, 256, WavePeak>;
-using WaveData = ISenderData<1, WavePeak>;
+using ScopeSender = ISender<1, 8, ScopeFrame>;
+using ScopeData = ISenderData<1, ScopeFrame>;
 
 /** Always gives the same sequence, so that the scratches don't move when the UI is redrawn */
 class WearRandom
@@ -91,9 +88,10 @@ inline void DrawScrew(IGraphics& g, float x, float y, float angle)
 class WalkmanChassis final : public IControl
 {
 public:
-  WalkmanChassis(const IRECT& bounds, const IRECT& faceplate)
+  WalkmanChassis(const IRECT& bounds, const IRECT& faceplate, const IRECT& jitterPlate)
   : IControl(bounds)
   , mFaceplate(faceplate)
+  , mJitterPlate(jitterPlate)
   {
     mIgnoreMouse = true;
   }
@@ -133,26 +131,13 @@ private:
     }
 
     // Logo
-    const IRECT logo(mRECT.L + 28.f, mRECT.T + 34.f, mRECT.L + 205.f, mRECT.T + 80.f);
-    g.DrawText(IText(48.f, kColorSilver, FONT_LOGO, EAlign::Near, EVAlign::Middle), "SWAG", logo);
-    g.DrawText(IText(20.f, kColorSilver, FONT_LOGO, EAlign::Near, EVAlign::Middle), "HUMANIZER", logo.GetVShifted(38.f));
-    g.FillRect(kColorOrange.WithOpacity(0.85f), IRECT(logo.L + 1.f, logo.B + 30.f, logo.L + 128.f, logo.B + 33.f));
-    DrawScratches(g, IRECT(logo.L, logo.T, logo.R - 30.f, logo.B + 34.f), 26, 40.f, 3);
-    DrawSpecks(g, IRECT(logo.L, logo.T, logo.R - 30.f, logo.B + 30.f), 130, kColorBlue, 5);
+    const IRECT logo(mRECT.L + 28.f, mRECT.T + 16.f, mRECT.L + 440.f, mRECT.T + 66.f);
+    g.DrawText(IText(48.f, kColorSilver, FONT_LOGO, EAlign::Near, EVAlign::Middle), "SWAG HUMANIZER", logo);
+    g.FillRect(kColorOrange.WithOpacity(0.85f), IRECT(logo.L + 1.f, logo.B + 2.f, logo.R, logo.B + 5.f));
+    DrawScratches(g, logo.GetPadded(0.f, 0.f, 0.f, 5.f), 50, 40.f, 3);
+    DrawSpecks(g, logo, 260, kColorBlue, 5);
 
-    // Brushed silver faceplate behind the knobs
-    g.FillRoundRect(COLOR_BLACK.WithOpacity(0.35f), mFaceplate.GetTranslated(0.f, 3.f), 8.f);
-    g.PathRoundRect(mFaceplate, 8.f);
-    g.PathFill(IPattern::CreateLinearGradient(mFaceplate, EDirection::Vertical, {{IColor(255, 208, 209, 205), 0.f}, {kColorSilver, 0.4f}, {IColor(255, 150, 151, 148), 1.f}}));
-
-    WearRandom brush(1234);
-
-    for (float y = mFaceplate.T + 3.f; y < mFaceplate.B - 3.f; y += 1.5f)
-    {
-      const IColor color = brush.Get(0.f, 1.f) > 0.5f ? COLOR_WHITE : COLOR_BLACK;
-      g.DrawLine(color.WithOpacity(brush.Get(0.f, 0.07f)), mFaceplate.L + 4.f, y, mFaceplate.R - 4.f, y);
-    }
-
+    DrawPlate(g, mFaceplate, 1234);
     for (int i = 1; i < 3; i++)
     {
       const float x = mFaceplate.L + i * mFaceplate.W() / 3.f;
@@ -160,19 +145,40 @@ private:
       g.DrawLine(COLOR_WHITE.WithOpacity(0.4f), x + 1.f, mFaceplate.T + 16.f, x + 1.f, mFaceplate.B - 16.f);
     }
 
-    DrawScratches(g, mFaceplate.GetPadded(-4.f), 70, 80.f, 42);
-    DrawSpecks(g, mFaceplate, 90, IColor(255, 110, 70, 40), 77); // rust
-    g.DrawRoundRect(COLOR_BLACK.WithOpacity(0.35f), mFaceplate, 8.f);
-
     const IRECT screws = mFaceplate.GetPadded(-12.f);
     DrawScrew(g, screws.L, screws.T, 30.f);
     DrawScrew(g, screws.R, screws.T, 75.f);
     DrawScrew(g, screws.L, screws.B, 110.f);
     // The fourth one fell out
     g.FillCircle(COLOR_BLACK.WithOpacity(0.75f), screws.R, screws.B, 4.f);
+
+    DrawPlate(g, mJitterPlate, 4321);
+    const IRECT title = mJitterPlate.GetFromLeft(120.f).GetReducedFromLeft(18.f);
+    g.DrawText(IText(22.f, kColorInk, FONT_LOGO, EAlign::Near, EVAlign::Middle), "JITTER", title);
+    DrawSpecks(g, title.GetMidVPadded(10.f), 60, kColorSilver, 8);
   }
 
-  IRECT mFaceplate;
+  /** Brushed silver metal */
+  static void DrawPlate(IGraphics& g, const IRECT& r, uint32_t seed)
+  {
+    g.FillRoundRect(COLOR_BLACK.WithOpacity(0.35f), r.GetTranslated(0.f, 3.f), 8.f);
+    g.PathRoundRect(r, 8.f);
+    g.PathFill(IPattern::CreateLinearGradient(r, EDirection::Vertical, {{IColor(255, 208, 209, 205), 0.f}, {kColorSilver, 0.4f}, {IColor(255, 150, 151, 148), 1.f}}));
+
+    WearRandom brush(seed);
+
+    for (float y = r.T + 3.f; y < r.B - 3.f; y += 1.5f)
+    {
+      const IColor color = brush.Get(0.f, 1.f) > 0.5f ? COLOR_WHITE : COLOR_BLACK;
+      g.DrawLine(color.WithOpacity(brush.Get(0.f, 0.07f)), r.L + 4.f, y, r.R - 4.f, y);
+    }
+
+    DrawScratches(g, r.GetPadded(-4.f), static_cast<int>(r.H() * 0.3f), 80.f, seed + 1);
+    DrawSpecks(g, r, static_cast<int>(r.H() * 0.4f), IColor(255, 110, 70, 40), seed + 2); // rust
+    g.DrawRoundRect(COLOR_BLACK.WithOpacity(0.35f), r, 8.f);
+  }
+
+  IRECT mFaceplate, mJitterPlate;
   ILayerPtr mLayer;
 };
 
@@ -207,8 +213,11 @@ public:
     g.DrawText(mText, mLabel.Get(), mLabelBounds);
 
     // Printed scale
+    const double max = GetParam()->GetMax();
+    const double limit = mLimitParamIdx > kNoParameter ? GetDelegate()->GetParam(mLimitParamIdx)->Value() / max : 1.;
+
     for (int i = 0; i <= 10; i++)
-      g.DrawRadialLine(kColorInk.WithOpacity(0.55f), cx, cy, kAngleMin + i * (kAngleMax - kAngleMin) / 10.f, trackRadius - 2.f, trackRadius + 2.f, nullptr, 1.2f);
+      g.DrawRadialLine(kColorInk.WithOpacity(i * 0.1 <= limit + 0.001 ? 0.55f : 0.12f), cx, cy, kAngleMin + i * (kAngleMax - kAngleMin) / 10.f, trackRadius - 2.f, trackRadius + 2.f, nullptr, 1.2f);
 
     // Shadow, then the ridged side, then the top
     g.FillCircle(COLOR_BLACK.WithOpacity(0.18f), cx + 1.f, cy + radius * 0.12f + 1.f, radius + 2.f);
@@ -232,7 +241,8 @@ public:
     if (mMouseOverValue)
       g.FillRoundRect(COLOR_WHITE.WithOpacity(0.35f), mValueBounds, 3.f);
 
-    g.DrawText(mText, value.Get(), mValueBounds);
+    const bool limited = GetValue() > limit + 0.001;
+    g.DrawText(limited ? mText.WithFGColor(IColor(255, 178, 60, 0)) : mText, value.Get(), mValueBounds);
   }
 
   void OnMouseDown(float x, float y, const IMouseMod& mod) override
@@ -272,6 +282,9 @@ public:
 
   bool IsHit(float x, float y) const override { return mKnobBounds.Contains(x, y) || mValueBounds.Contains(x, y); }
 
+  /** Fade the part of the scale above another parameter's value, where this knob has no effect. They must have the same range */
+  void SetLimitParam(int paramIdx) { mLimitParamIdx = paramIdx; }
+
   const IRECT& GetKnobBounds() const { return mKnobBounds; }
   float GetTrackRadius() const { return mKnobBounds.W() / 2.f - 5.f; }
 
@@ -280,6 +293,7 @@ private:
   IColor mPointerColor;
   IRECT mLabelBounds, mValueBounds, mKnobBounds;
   bool mMouseOverValue = false;
+  int mLimitParamIdx = kNoParameter;
 };
 
 /** A dot on a knob's scale that shows the value after the LFO. Its value is sent by the DSP */
@@ -311,163 +325,56 @@ private:
   int mAmountParamIdx;
 };
 
-/** The cassette behind a cracked window. The reels turn while there is sound, and speed up and slow down with the
- * pitch drift, exaggerated because a few cents wouldn't be visible. Its value is the pitch sent by the DSP, 0.5 = in tune */
-class TapeWindow final : public IControl
+/** A two way slide switch, with a label above each position */
+class SlideSwitch final : public ISwitchControlBase
 {
 public:
-  static constexpr double kCentsRange = 100.; // must match the range of Pitch Live in SwagHumanizer.dsp
-
-  TapeWindow(const IRECT& bounds)
-  : IControl(bounds)
-  {
-    mIgnoreMouse = true;
-    SetValue(0.5);
-  }
-
-  void OnMsgFromDelegate(int msgTag, int dataSize, const void* pData) override
-  {
-    if (msgTag != WaveSender::kUpdateMessage || dataSize != sizeof(WaveData))
-      return;
-
-    const auto* pWave = static_cast<const WaveData*>(pData);
-
-    // Coast to a stop when the sound ends
-    const float target = pWave->vals[0].IsSilent() ? 0.f : 1.f;
-    mMotor += (target - mMotor) * 0.03f;
-
-    if (mMotor < 0.005f)
-      return;
-
-    const float cents = static_cast<float>((GetValue() - 0.5) * kCentsRange);
-    const float speed = mMotor * Clip(1.f + cents / 15.f, 0.15f, 2.2f);
-    mLeftAngle = std::fmod(mLeftAngle + speed * 1.2f, 360.f);
-    mRightAngle = std::fmod(mRightAngle + speed * 1.9f, 360.f); // less tape on it, so it turns faster
-    SetDirty(false);
-  }
-
-  void Draw(IGraphics& g) override
-  {
-    const IRECT glass = mRECT.GetPadded(-6.f);
-    g.FillRoundRect(IColor(255, 24, 30, 40), mRECT, 10.f);
-    g.DrawRoundRect(COLOR_WHITE.WithOpacity(0.2f), mRECT.GetPadded(-1.f), 10.f);
-    g.FillRoundRect(kColorGlass, glass, 6.f);
-
-    // Cassette shell and its paper label
-    const IRECT shell = glass.GetPadded(-4.f);
-    g.FillRoundRect(IColor(255, 52, 49, 46), shell, 5.f);
-    const IRECT paper = shell.GetPadded(-6.f).GetFromTop(34.f);
-    g.FillRoundRect(kColorCream, paper, 3.f);
-    g.FillRect(kColorOrange.WithOpacity(0.75f), paper.GetFromBottom(5.f));
-    g.DrawText(IText(19.f, IColor(255, 40, 50, 110), FONT_HANDWRITING, EAlign::Near, EVAlign::Middle), "swag humanizer", paper.GetReducedFromLeft(34.f).GetReducedFromBottom(4.f));
-    g.DrawText(IText(22.f, kColorInk, FONT_LOGO, EAlign::Center, EVAlign::Middle), "A", paper.GetFromLeft(32.f).GetReducedFromBottom(4.f));
-    g.FillEllipse(IColor(255, 120, 80, 40).WithOpacity(0.22f), paper.R - 46.f, paper.MH() - 2.f, 17.f, 10.f); // coffee
-    DrawScratches(g, paper, 10, 30.f, 11);
-
-    // Reels
-    const IRECT reels = shell.GetReducedFromTop(44.f).GetReducedFromBottom(5.f).GetMidHPadded(120.f);
-    g.FillRoundRect(IColor(255, 26, 24, 23), reels, 6.f);
-    const float cy = reels.MH();
-    const float leftX = reels.L + 48.f, rightX = reels.R - 48.f;
-    const float wobble = static_cast<float>(GetValue() - 0.5) * 6.f;
-    g.DrawLine(IColor(255, 74, 46, 32), leftX, reels.B - 3.f, rightX, reels.B - 3.f + wobble, nullptr, 2.f);
-    DrawReel(g, leftX, cy, 25.f, mLeftAngle);
-    DrawReel(g, rightX, cy, 18.f, mRightAngle);
-
-    // Glare and crack
-    float glareX[4] = {glass.L + 50.f, glass.L + 92.f, glass.L + 46.f, glass.L + 4.f};
-    float glareY[4] = {glass.T, glass.T, glass.B, glass.B};
-    g.FillConvexPolygon(COLOR_WHITE.WithOpacity(0.06f), glareX, glareY, 4);
-    DrawCrack(g, glass);
-  }
-
-private:
-  static void DrawReel(IGraphics& g, float cx, float cy, float tapeRadius, float angle)
-  {
-    g.FillCircle(IColor(255, 74, 46, 32), cx, cy, tapeRadius);
-
-    for (float r = 14.f; r < tapeRadius; r += 3.f)
-      g.DrawCircle(COLOR_BLACK.WithOpacity(0.25f), cx, cy, r);
-
-    g.FillCircle(IColor(255, 214, 208, 194), cx, cy, 12.f);
-    g.FillCircle(IColor(255, 22, 22, 24), cx, cy, 8.f);
-
-    for (int i = 0; i < 6; i++)
-      g.DrawRadialLine(IColor(255, 214, 208, 194), cx, cy, angle + i * 60.f, 4.5f, 9.f, nullptr, 2.4f);
-  }
-
-  static void DrawCrack(IGraphics& g, const IRECT& r)
-  {
-    // Fractions of the window, starting at the point of impact
-    static const float branches[4][5][2] = {
-      {{0.86f, 0.42f}, {0.80f, 0.30f}, {0.79f, 0.17f}, {0.73f, 0.08f}, {0.72f, 0.f}},
-      {{0.86f, 0.42f}, {0.93f, 0.36f}, {0.95f, 0.25f}, {0.98f, 0.21f}, {1.f, 0.12f}},
-      {{0.86f, 0.42f}, {0.84f, 0.58f}, {0.88f, 0.71f}, {0.86f, 0.86f}, {0.89f, 1.f}},
-      {{0.86f, 0.42f}, {0.75f, 0.50f}, {0.69f, 0.47f}, {0.62f, 0.56f}, {0.57f, 0.55f}}};
-
-    for (int pass = 0; pass < 2; pass++)
-    {
-      const float offset = pass == 0 ? 1.f : 0.f;
-
-      for (const auto& branch : branches)
-      {
-        g.PathMoveTo(r.L + branch[0][0] * r.W() + offset, r.T + branch[0][1] * r.H() + offset);
-
-        for (int i = 1; i < 5; i++)
-          g.PathLineTo(r.L + branch[i][0] * r.W() + offset, r.T + branch[i][1] * r.H() + offset);
-
-        g.PathStroke(pass == 0 ? COLOR_BLACK.WithOpacity(0.6f) : COLOR_WHITE.WithOpacity(0.55f), 1.f);
-      }
-    }
-  }
-
-  float mMotor = 0.f;
-  float mLeftAngle = 10.f;
-  float mRightAngle = 35.f;
-};
-
-/** A slide switch between the processed and the original sound */
-class WetDrySwitch final : public ISwitchControlBase
-{
-public:
-  WetDrySwitch(const IRECT& bounds, int paramIdx)
+  SlideSwitch(const IRECT& bounds, int paramIdx, const char* offLabel, const char* onLabel, const IText& text, const IColor& offColor, const IColor& onColor)
   : ISwitchControlBase(bounds, paramIdx)
+  , mOffLabel(offLabel)
+  , mOnLabel(onLabel)
+  , mOffColor(offColor)
+  , mOnColor(onColor)
   {
+    mText = text; // its color is for the position that isn't selected
   }
 
   void Draw(IGraphics& g) override
   {
-    const bool dry = GetValue() > 0.5;
-    const IRECT labels = mRECT.GetFromTop(20.f);
-    const IRECT slot = mRECT.GetReducedFromTop(24.f);
-    const IColor off = kColorSilver.WithOpacity(0.45f);
-    g.DrawText(IText(17.f, dry ? off : kColorOrange, FONT_LOGO), "WET", labels.GetGridCell(0, 1, 2));
-    g.DrawText(IText(17.f, dry ? kColorCream : off, FONT_LOGO), "DRY", labels.GetGridCell(1, 1, 2));
+    const bool on = GetValue() > 0.5;
+    const float labelHeight = mText.mSize + 3.f;
+    const IRECT labels = mRECT.GetFromTop(labelHeight);
+    const IRECT slot = mRECT.GetReducedFromTop(labelHeight + 3.f);
+    g.DrawText(on ? mText : mText.WithFGColor(mOffColor), mOffLabel.Get(), labels.GetGridCell(0, 1, 2));
+    g.DrawText(on ? mText.WithFGColor(mOnColor) : mText, mOnLabel.Get(), labels.GetGridCell(1, 1, 2));
 
     g.FillRoundRect(IColor(255, 18, 22, 30), slot, 6.f);
     g.DrawRoundRect(COLOR_WHITE.WithOpacity(0.2f), slot, 6.f);
 
-    const IRECT thumb = slot.GetGridCell(dry ? 1 : 0, 1, 2).GetPadded(-3.f);
+    const IRECT thumb = slot.GetGridCell(on ? 1 : 0, 1, 2).GetPadded(-3.f);
     g.PathRoundRect(thumb, 4.f);
     g.PathFill(IPattern::CreateLinearGradient(thumb, EDirection::Vertical, {{mMouseIsOver ? IColor(255, 255, 150, 70) : kColorOrange, 0.f}, {IColor(255, 176, 78, 14), 1.f}}));
 
     for (int i = -2; i <= 2; i++)
     {
-      g.DrawLine(COLOR_BLACK.WithOpacity(0.4f), thumb.MW() + i * 6.f, thumb.T + 5.f, thumb.MW() + i * 6.f, thumb.B - 5.f, nullptr, 1.5f);
-      g.DrawLine(COLOR_WHITE.WithOpacity(0.25f), thumb.MW() + i * 6.f + 1.5f, thumb.T + 5.f, thumb.MW() + i * 6.f + 1.5f, thumb.B - 5.f);
+      g.DrawLine(COLOR_BLACK.WithOpacity(0.4f), thumb.MW() + i * 6.f, thumb.T + 4.f, thumb.MW() + i * 6.f, thumb.B - 4.f, nullptr, 1.5f);
+      g.DrawLine(COLOR_WHITE.WithOpacity(0.25f), thumb.MW() + i * 6.f + 1.5f, thumb.T + 4.f, thumb.MW() + i * 6.f + 1.5f, thumb.B - 4.f);
     }
 
     DrawScratches(g, thumb, 6, 14.f, 13);
   }
+
+private:
+  WDL_String mOffLabel, mOnLabel;
+  IColor mOffColor, mOnColor;
 };
 
-/** The last few seconds of the output in orange, over the original sound in cream */
-class WaveformDisplay final : public IControl
+/** An oscilloscope with the output in orange over the original sound in cream. It is triggered by the original,
+ * so that one stands still while the output slides sideways and stretches as the pitch drifts */
+class Oscilloscope final : public IControl
 {
 public:
-  static constexpr int kNumPeaks = 400; // * kWavePeakSeconds = 4 s
-
-  WaveformDisplay(const IRECT& bounds)
+  Oscilloscope(const IRECT& bounds)
   : IControl(bounds)
   {
     mIgnoreMouse = true;
@@ -475,21 +382,27 @@ public:
 
   void OnMsgFromDelegate(int msgTag, int dataSize, const void* pData) override
   {
-    if (msgTag != WaveSender::kUpdateMessage || dataSize != sizeof(WaveData))
+    if (msgTag != ScopeSender::kUpdateMessage || dataSize != sizeof(ScopeData))
       return;
 
-    const WavePeak& peak = static_cast<const WaveData*>(pData)->vals[0];
-    mNumSilent = peak.IsSilent() ? mNumSilent + 1 : 0;
+    mFrame = static_cast<const ScopeData*>(pData)->vals[0];
 
-    // Once the display is empty there is nothing to redraw
-    if (mNumSilent > kNumPeaks)
-    {
-      mNumSilent = kNumPeaks + 1;
+    float peak = 0.f;
+
+    for (int i = 0; i < ScopeFrame::kNumPoints; i++)
+      peak = std::max({peak, std::fabs(mFrame.dry[i]), std::fabs(mFrame.wet[i])});
+
+    // Once a flat line is shown there is nothing to redraw
+    const bool silent = peak < 0.001f;
+
+    if (silent && mSilent)
       return;
-    }
 
-    mPeaks[mWritePos] = peak;
-    mWritePos = (mWritePos + 1) % kNumPeaks;
+    mSilent = silent;
+
+    // Zoom in on quiet sounds, up to 12 dB. Zoom out at once, and in slowly
+    const float zoom = 1.f / std::max(peak, 0.25f);
+    mZoom = zoom < mZoom ? zoom : mZoom + (zoom - mZoom) * 0.03f;
     SetDirty(false);
   }
 
@@ -499,50 +412,38 @@ public:
     const IRECT glass = mRECT.GetPadded(-5.f);
     g.FillRoundRect(kColorGlass, glass, 5.f);
 
-    for (int i = 1; i < 4; i++)
-      g.DrawLine(COLOR_WHITE.WithOpacity(0.07f), glass.L + i * glass.W() / 4.f, glass.T, glass.L + i * glass.W() / 4.f, glass.B);
+    for (int i = 1; i < 10; i++)
+      g.DrawLine(COLOR_WHITE.WithOpacity(0.06f), glass.L + i * glass.W() / 10.f, glass.T, glass.L + i * glass.W() / 10.f, glass.B);
 
-    // Zoom in on quiet sounds, up to 12 dB
-    float loudest = 0.25f;
+    g.DrawLine(COLOR_WHITE.WithOpacity(0.12f), glass.L, glass.MH(), glass.R, glass.MH());
 
-    for (const WavePeak& p : mPeaks)
-      loudest = std::max({loudest, -p.dryMin, p.dryMax, -p.wetMin, p.wetMax});
-
-    mZoom += (1.f / loudest - mZoom) * 0.1f;
-
-    const IRECT area = glass.GetPadded(-4.f);
-    DrawWave(g, area, kColorCream.WithOpacity(0.4f), &WavePeak::dryMin, &WavePeak::dryMax);
-    DrawWave(g, area, kColorOrange.WithOpacity(0.7f), &WavePeak::wetMin, &WavePeak::wetMax);
+    const IRECT area = glass.GetPadded(-5.f);
+    DrawTrace(g, area, mFrame.dry, kColorCream.WithOpacity(0.5f), 1.5f);
+    DrawTrace(g, area, mFrame.wet, kColorOrange.WithOpacity(0.2f), 6.f); // glow
+    DrawTrace(g, area, mFrame.wet, kColorOrange, 2.f);
 
     DrawScratches(g, glass, 22, 70.f, 64);
     g.DrawRoundRect(COLOR_WHITE.WithOpacity(0.2f), mRECT.GetPadded(-1.f), 8.f);
   }
 
 private:
-  void DrawWave(IGraphics& g, const IRECT& r, const IColor& color, float WavePeak::* pMin, float WavePeak::* pMax) const
+  void DrawTrace(IGraphics& g, const IRECT& r, const std::array<float, ScopeFrame::kNumPoints>& points, const IColor& color, float thickness) const
   {
-    const float scale = mZoom * r.H() / 2.f;
-    const float dx = r.W() / (kNumPeaks - 1);
-    auto yFor = [&](float v) { return Clip(r.MH() - v * scale, r.T, r.B); };
-
-    // Along the top from the oldest to the newest, and back along the bottom. Always at least a thin line
-    for (int i = 0; i < kNumPeaks; i++)
+    for (int i = 0; i < ScopeFrame::kNumPoints; i++)
     {
-      const float x = r.L + i * dx, y = yFor(mPeaks[(mWritePos + i) % kNumPeaks].*pMax) - 0.5f;
+      const float x = r.L + i * r.W() / (ScopeFrame::kNumPoints - 1);
+      const float y = Clip(r.MH() - points[i] * mZoom * r.H() / 2.f, r.T, r.B);
       i == 0 ? g.PathMoveTo(x, y) : g.PathLineTo(x, y);
     }
 
-    for (int i = kNumPeaks - 1; i >= 0; i--)
-      g.PathLineTo(r.L + i * dx, yFor(mPeaks[(mWritePos + i) % kNumPeaks].*pMin) + 0.5f);
-
-    g.PathClose();
-    g.PathFill(color);
+    IStrokeOptions options;
+    options.mJoinOption = ELineJoin::Bevel;
+    g.PathStroke(color, thickness, options);
   }
 
-  std::array<WavePeak, kNumPeaks> mPeaks {};
-  int mWritePos = 0;
-  int mNumSilent = kNumPeaks + 1;
+  ScopeFrame mFrame;
   float mZoom = 1.f;
+  bool mSilent = true;
 };
 
 END_IGRAPHICS_NAMESPACE

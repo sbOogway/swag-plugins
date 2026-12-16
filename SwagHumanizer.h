@@ -22,6 +22,12 @@ enum EParams
   kStereoLFOSpeed,
   kStereoLFOAmount,
   kDry,
+  kJitterCenter,
+  kJitterDepth,
+  kJitterRate,
+  kJitterMix,
+  kJitterStepped,
+  kJitterLink,
   kNumParams
 };
 
@@ -31,9 +37,9 @@ enum ECtrlTags
   kCtrlTagDriftLive = IPlugFaust::kDefaultCtrlTagStart,
   kCtrlTagRateLive,
   kCtrlTagStereoLive,
-  kCtrlTagTape, // Pitch Live
   // Not from a bargraph
-  kCtrlTagWaveform
+  kCtrlTagScope,
+  kCtrlTagJitterDepth
 };
 
 class SwagHumanizer final : public Plugin
@@ -56,16 +62,25 @@ private:
   // Must match kCenter in SwagHumanizer.dsp
   static constexpr double kLatencySeconds = 0.03;
 
+  /** The latency of the drift and jitter stages together. The second one depends on the Jitter Center parameter */
+  int CalculateLatency() const;
+
   // Generated from SwagHumanizer.dsp at build time, see config/SwagHumanizer-win.props
   FAUST_BLOCK(HumanizerDSP, mFaust, "", 0);
   int mSeed;
+  int mPendingLatency = 0; // used in OnIdle() to wait until the Jitter Center knob stops moving
+  int mPendingLatencyTicks = 0;
 
-  // Waveform display. The dry peaks are delayed by the latency, to line up with the output
-  static constexpr int kNumLatencyPeaks = static_cast<int>(kLatencySeconds / kWavePeakSeconds + 0.5);
-  WaveSender mWaveSender;
-  WavePeak mPeak;
-  std::array<WavePeak, kNumLatencyPeaks> mDryPeaks;
-  int mDryPeakPos = 0;
-  int mPeakFrames = 480;
-  int mPeakPos = 0;
+  /** Captures frames for the oscilloscope on the audio thread */
+  void UpdateScope(sample** outputs, int nFrames);
+
+  ScopeSender mScopeSender;
+  ScopeData mScopeData;
+  std::array<float, 32768> mDryDelay {}; // holds the latency plus a block, to line up the original with the output
+  int mDryPos = 0;
+  int mScopeStep = 2; // sample frames per point
+  int mScopePos = -1; // sample frames since the trigger, or -1 while waiting for it
+  int mScopeWait = 0; // sample frames since the last capture
+  float mScopePeak = 0.f;
+  bool mScopeArmed = false;
 };
