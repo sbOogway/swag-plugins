@@ -28,6 +28,10 @@ enum EParams
   kJitterMix,
   kJitterStepped,
   kJitterLink,
+  kNoiseLevel,
+  kNoiseColor,
+  kNoiseFade,
+  kNoiseWidth,
   kNumParams
 };
 
@@ -61,6 +65,9 @@ private:
 
   // Must match kCenter in SwagHumanizer.dsp
   static constexpr double kLatencySeconds = 0.03;
+
+  // Must match kNoiseOff in SwagHumanizer.dsp
+  static constexpr double kNoiseOff = -72.;
 
   /** The latency of the drift and jitter stages together. The second one depends on the Jitter Center parameter */
   int CalculateLatency() const;

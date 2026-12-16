@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 BEGIN_IPLUG_NAMESPACE
 BEGIN_IGRAPHICS_NAMESPACE
@@ -88,10 +89,11 @@ inline void DrawScrew(IGraphics& g, float x, float y, float angle)
 class WalkmanChassis final : public IControl
 {
 public:
-  WalkmanChassis(const IRECT& bounds, const IRECT& faceplate, const IRECT& jitterPlate)
+  WalkmanChassis(const IRECT& bounds, const IRECT& faceplate, const IRECT& jitterPlate, const IRECT& noisePlate)
   : IControl(bounds)
   , mFaceplate(faceplate)
   , mJitterPlate(jitterPlate)
+  , mNoisePlate(noisePlate)
   {
     mIgnoreMouse = true;
   }
@@ -152,10 +154,16 @@ private:
     // The fourth one fell out
     g.FillCircle(COLOR_BLACK.WithOpacity(0.75f), screws.R, screws.B, 4.f);
 
-    DrawPlate(g, mJitterPlate, 4321);
-    const IRECT title = mJitterPlate.GetFromLeft(120.f).GetReducedFromLeft(18.f);
-    g.DrawText(IText(22.f, kColorInk, FONT_LOGO, EAlign::Near, EVAlign::Middle), "JITTER", title);
-    DrawSpecks(g, title.GetMidVPadded(10.f), 60, kColorSilver, 8);
+    DrawTitledPlate(g, mJitterPlate, "JITTER", 4321);
+    DrawTitledPlate(g, mNoisePlate, "NOISE", 8765);
+  }
+
+  static void DrawTitledPlate(IGraphics& g, const IRECT& r, const char* title, uint32_t seed)
+  {
+    DrawPlate(g, r, seed);
+    const IRECT titleBounds = r.GetFromLeft(88.f).GetReducedFromLeft(16.f);
+    g.DrawText(IText(20.f, kColorInk, FONT_LOGO, EAlign::Near, EVAlign::Middle), title, titleBounds);
+    DrawSpecks(g, titleBounds.GetMidVPadded(10.f), 50, kColorSilver, seed + 3);
   }
 
   /** Brushed silver metal */
@@ -178,7 +186,7 @@ private:
     g.DrawRoundRect(COLOR_BLACK.WithOpacity(0.35f), r, 8.f);
   }
 
-  IRECT mFaceplate, mJitterPlate;
+  IRECT mFaceplate, mJitterPlate, mNoisePlate;
   ILayerPtr mLayer;
 };
 
@@ -236,7 +244,12 @@ public:
     g.DrawRadialLine(mPointerColor, cx, cy, angle, radius * 0.35f, radius * 0.95f, nullptr, std::max(2.f, radius * 0.07f));
 
     WDL_String value;
-    GetParam()->GetDisplayWithLabel(value);
+    const char* text = GetParam()->GetDisplayText(GetParam()->Value());
+
+    if (CStringHasContents(text))
+      value.Set(text); // "Off" doesn't need a unit
+    else
+      GetParam()->GetDisplayWithLabel(value);
 
     if (mMouseOverValue)
       g.FillRoundRect(COLOR_WHITE.WithOpacity(0.35f), mValueBounds, 3.f);
@@ -325,33 +338,52 @@ private:
   int mAmountParamIdx;
 };
 
-/** A two way slide switch, with a label above each position */
+/** A slide switch with two or more positions and a label above each one. A two way switch toggles when it is clicked,
+ * others go to the position that was clicked */
 class SlideSwitch final : public ISwitchControlBase
 {
 public:
-  SlideSwitch(const IRECT& bounds, int paramIdx, const char* offLabel, const char* onLabel, const IText& text, const IColor& offColor, const IColor& onColor)
-  : ISwitchControlBase(bounds, paramIdx)
-  , mOffLabel(offLabel)
-  , mOnLabel(onLabel)
-  , mOffColor(offColor)
-  , mOnColor(onColor)
+  struct Position
   {
-    mText = text; // its color is for the position that isn't selected
+    const char* label; // a string literal
+    IColor selectedColor;
+  };
+
+  SlideSwitch(const IRECT& bounds, int paramIdx, const IText& text, const std::vector<Position>& positions)
+  : ISwitchControlBase(bounds, paramIdx, nullptr, static_cast<int>(positions.size()))
+  , mPositions(positions)
+  {
+    mText = text; // its color is for the positions that aren't selected
+  }
+
+  void OnMouseDown(float x, float y, const IMouseMod& mod) override
+  {
+    if (mNumStates == 2)
+    {
+      ISwitchControlBase::OnMouseDown(x, y, mod);
+      return;
+    }
+
+    const int position = Clip(static_cast<int>((x - mRECT.L) / mRECT.W() * mNumStates), 0, mNumStates - 1);
+    SetValue(static_cast<double>(position) / (mNumStates - 1));
+    mMouseDown = true;
+    SetDirty(true);
   }
 
   void Draw(IGraphics& g) override
   {
-    const bool on = GetValue() > 0.5;
+    const int selected = GetSelectedIdx();
     const float labelHeight = mText.mSize + 3.f;
     const IRECT labels = mRECT.GetFromTop(labelHeight);
     const IRECT slot = mRECT.GetReducedFromTop(labelHeight + 3.f);
-    g.DrawText(on ? mText : mText.WithFGColor(mOffColor), mOffLabel.Get(), labels.GetGridCell(0, 1, 2));
-    g.DrawText(on ? mText.WithFGColor(mOnColor) : mText, mOnLabel.Get(), labels.GetGridCell(1, 1, 2));
+
+    for (int i = 0; i < mNumStates; i++)
+      g.DrawText(i == selected ? mText.WithFGColor(mPositions[i].selectedColor) : mText, mPositions[i].label, labels.GetGridCell(i, 1, mNumStates));
 
     g.FillRoundRect(IColor(255, 18, 22, 30), slot, 6.f);
     g.DrawRoundRect(COLOR_WHITE.WithOpacity(0.2f), slot, 6.f);
 
-    const IRECT thumb = slot.GetGridCell(on ? 1 : 0, 1, 2).GetPadded(-3.f);
+    const IRECT thumb = slot.GetGridCell(selected, 1, mNumStates).GetPadded(-3.f);
     g.PathRoundRect(thumb, 4.f);
     g.PathFill(IPattern::CreateLinearGradient(thumb, EDirection::Vertical, {{mMouseIsOver ? IColor(255, 255, 150, 70) : kColorOrange, 0.f}, {IColor(255, 176, 78, 14), 1.f}}));
 
@@ -365,8 +397,7 @@ public:
   }
 
 private:
-  WDL_String mOffLabel, mOnLabel;
-  IColor mOffColor, mOnColor;
+  std::vector<Position> mPositions;
 };
 
 /** An oscilloscope with the output in orange over the original sound in cream. It is triggered by the original,

@@ -4,7 +4,8 @@
 // pitch shift (ratio = 1 - d(delay)/dt), so there are no grains or crossfades as in a pitch shifter.
 // The pitch always averages out to the original: it drifts around the note, it doesn't transpose it.
 //
-// It is followed by a jitter stage, which moves the timing randomly, earlier and later.
+// It is followed by a jitter stage, which moves the timing randomly, earlier and later, and by background
+// noise that follows the volume of the sound.
 
 declare name "SwagHumanizer";
 declare options "[midi:off]";
@@ -29,17 +30,22 @@ jitterRate    = hslider("[12]Jitter Rate [unit:Hz][scale:log]", 3, 0.1, 20, 0.01
 jitterMix     = hslider("[13]Jitter Mix [unit:%]", 100, 0, 100, 1) / 100;
 jitterStepped = checkbox("[14]Jitter Stepped"); // off: smooth wow and flutter, on: sample and hold
 jitterLink    = checkbox("[15]Jitter Link");    // on: the same jitter on the left and right
+noiseLevel = hslider("[16]Noise Level [unit:dB]", kNoiseOff, kNoiseOff, -30, 0.1); // off at the minimum
+noiseColor = nentry("[17]Noise Color [style:menu{'White':0;'Pink':1;'Brown':2}]", 1, 0, 2, 1);
+noiseFade  = hslider("[18]Noise Fade [unit:s][scale:log]", 0.5, 0.05, 3, 0.01);
+noiseWidth = hslider("[19]Noise Width [unit:%]", 100, 0, 100, 1) / 100;
 // Not a plug-in parameter: set from C++, so that every instance drifts differently
-seed         = nentry("[16]Seed [hidden:1]", 1, 1, 2147483647, 1);
+seed         = nentry("[20]Seed [hidden:1]", 1, 1, 2147483647, 1);
 
 // The modulated knob positions, for the UI. The order matches ECtrlTags in SwagHumanizer.h
-driftLive  = hbargraph("[17]Drift Live", 0, 1);
-rateLive   = hbargraph("[18]Rate Live", 0, 1);
-stereoLive = hbargraph("[19]Stereo Live", 0, 1);
+driftLive  = hbargraph("[21]Drift Live", 0, 1);
+rateLive   = hbargraph("[22]Rate Live", 0, 1);
+stereoLive = hbargraph("[23]Stereo Live", 0, 1);
 
 kMaxDrift = 25;
 kMinRate = 0.5;
 kMaxRate = 8;
+kNoiseOff = -72; // must match SwagHumanizer.h
 
 // Must match kLatencySeconds in SwagHumanizer.h
 kCenter = int(0.03 * ma.SR + 0.5);
@@ -133,12 +139,48 @@ with {
   moved = a + slew(0.01, jitterStepped) * (b - a);
 };
 
+//---------------------------------- Noise -----------------------------------
+
+// White, pink or brown noise. The gains make white noise 0 dB RMS below 20 kHz, and the others as loud as that (K-weighted)
+// at any sample rate
+colorNoise(s) = noise(s) <: white, pink, brown :> _
+with {
+  perHz = sqrt(ma.SR / 48000); // white noise is spread over more inaudible frequencies at high sample rates
+  fade(i) = slew(0.02, noiseColor == i);
+  white = *(1.8974 * perHz * fade(0));
+  pink = no.pink_filter : *(28.680 * fade(1));
+  brown = fi.lowpass(1, 40) : fi.highpass(1, 20) : *(84.369 * perHz * fade(2));
+};
+
+noiseA = colorNoise(seedInt + 1073741827);
+noiseB = colorNoise(seedInt + 1789569707);
+
+// The left and right go from identical to unrelated, at a constant volume
+noiseL = noiseA;
+noiseR = noiseA * cos(angle) + noiseB * sin(angle)
+with {
+  angle = slew(0.02, noiseWidth) * ma.PI / 2;
+};
+
+// The peak level of the sound, falling by 60 dB in noiseFade seconds
+follow(x) = (\(y).(max(x, y * ba.tau2pole(noiseFade / log(1000)) * (y > 1e-7)))) ~ _ : si.smooth(ba.tau2pole(0.005));
+
+// The noise is at its full level when the sound peaks at -12 dB or above, and proportionally quieter below that
+noiseGain(l, r) = min(1, follow(max(abs(l), abs(r))) / ba.db2linear(-12))
+                  * slew(0.02, ba.db2linear(noiseLevel) * (noiseLevel > kNoiseOff));
+
+addNoise(l, r) = l + g * noiseL, r + g * noiseR
+with {
+  g = noiseGain(l, r);
+};
+
 //---------------------------------- Output ----------------------------------
 
-// The dry signal has the same latency as both stages, so that switching only changes the effect.
+// The dry signal has the same latency as the effect, so that switching only changes the effect.
 // The crossfade avoids a click
 wetDry(in, w) = w + slew(0.005, dry) * ((in : de.fdelayltv(4, kMaxDelay, kCenter + centerSmooth)) - w);
 
-channel(slope, smooth, stepped, in) = wetDry(in, in : wet(excursion(slope)) : jitter(smooth, stepped));
+effect(slope, smooth, stepped) = wet(excursion(slope)) : jitter(smooth, stepped);
 
-process = channel(slopeL, smoothL, steppedL), channel(slopeR, smoothR, steppedR);
+process(inL, inR) = (inL : effect(slopeL, smoothL, steppedL)), (inR : effect(slopeR, smoothR, steppedR))
+                    : addNoise : wetDry(inL), wetDry(inR);

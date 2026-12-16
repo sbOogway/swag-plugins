@@ -11,6 +11,11 @@ Humanizes audio with slow random pitch drift. The DSP is written in Faust (`Swag
   - **Depth / Rate**: how far and how often the timing moves. Depth has no effect above Center
   - **SMOOTH / STEPPED**: tape-like wow and flutter, or jumps without pitch changes
   - **L / R / LINKED**: independent or identical jitter on the left and right
+- **Noise**: background noise that gets louder and quieter with the sound
+  - **Level**: the loudest it gets, when the sound peaks at -12 dB or above. Off at the minimum
+  - **Fade**: how long it takes to fall by 60 dB when the sound stops
+  - **Width**: from mono to unrelated noise on the left and right
+  - **WHITE / PINK / BROWN**: matched to sound equally loud
 - **Oscilloscope**: the output in orange over the original in cream. The original stands still, and the output slides as the pitch drifts
 
 Drag knobs in any direction, up or right to increase. Shift is fine control, double click resets, and clicking a value lets you type it.

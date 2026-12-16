@@ -11,6 +11,7 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
   mFaust.SetMaxChannelCount(MaxNChannels(ERoute::kInput), MaxNChannels(ERoute::kOutput));
   mFaust.Init();
   mFaust.CreateIPlugParameters(this, 0, kNumParams);
+  GetParam(kNoiseLevel)->SetDisplayText(kNoiseOff, "Off");
 
 #if IPLUG_EDITOR // http://bit.ly/2S64BDd
   mMakeGraphicsFunc = [&]() {
@@ -26,11 +27,13 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
       pGraphics->LoadFont(FONT_LOGO, ROBOTO_FN);
 
     const IRECT bounds = pGraphics->GetBounds();
-    const IRECT faceplate(20.f, 88.f, 740.f, 330.f);
-    const IRECT jitterPlate(20.f, 340.f, 740.f, 450.f);
-    pGraphics->AttachControl(new WalkmanChassis(bounds, faceplate, jitterPlate));
-    pGraphics->AttachControl(new SlideSwitch(IRECT(608.f, 14.f, 732.f, 72.f), kDry, "WET", "DRY", IText(17.f, kColorSilver.WithOpacity(0.45f), FONT_LOGO), kColorOrange, kColorCream));
-    pGraphics->AttachControl(new Oscilloscope(IRECT(20.f, 460.f, 740.f, 554.f)), kCtrlTagScope);
+    const IRECT faceplate(20.f, 88.f, 1020.f, 330.f);
+    const IRECT jitterPlate(20.f, 340.f, 562.f, 450.f);
+    const IRECT noisePlate(572.f, 340.f, 1020.f, 450.f);
+    pGraphics->AttachControl(new WalkmanChassis(bounds, faceplate, jitterPlate, noisePlate));
+    pGraphics->AttachControl(new SlideSwitch(IRECT(888.f, 14.f, 1012.f, 72.f), kDry, IText(17.f, kColorSilver.WithOpacity(0.45f), FONT_LOGO),
+                                             {{"WET", kColorOrange}, {"DRY", kColorCream}}));
+    pGraphics->AttachControl(new Oscilloscope(IRECT(20.f, 460.f, 1020.f, 554.f)), kCtrlTagScope);
 
     auto attachKnob = [&](int column, const char* label, int paramIdx, int speedParamIdx, int amountParamIdx, int liveTag) {
       const IRECT cell = faceplate.GetGridCell(column, 1, 3).GetPadded(-8.f);
@@ -46,21 +49,34 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     attachKnob(1, "RATE", kRate, kRateLFOSpeed, kRateLFOAmount, kCtrlTagRateLive);
     attachKnob(2, "STEREO", kStereo, kStereoLFOSpeed, kStereoLFOAmount, kCtrlTagStereoLive);
 
-    const IRECT jitterKnobs = jitterPlate.GetReducedFromLeft(125.f).GetReducedFromRight(165.f).GetPadded(0.f, -8.f, 0.f, -8.f);
-    auto* pDepthKnob = new WalkmanKnob(jitterKnobs.GetGridCell(1, 1, 4), kJitterDepth, "Depth", 15.f, COLOR_WHITE);
-    pDepthKnob->SetLimitParam(kJitterCenter);
-    pGraphics->AttachControl(new WalkmanKnob(jitterKnobs.GetGridCell(0, 1, 4), kJitterCenter, "Center", 15.f, COLOR_WHITE));
-    pGraphics->AttachControl(pDepthKnob, kCtrlTagJitterDepth);
-    pGraphics->AttachControl(new WalkmanKnob(jitterKnobs.GetGridCell(2, 1, 4), kJitterRate, "Rate", 15.f, COLOR_WHITE));
-    pGraphics->AttachControl(new WalkmanKnob(jitterKnobs.GetGridCell(3, 1, 4), kJitterMix, "Mix", 15.f, COLOR_WHITE));
+    // Both small panels have a title, a row of knobs, and switches on the right
+    auto attachPanelKnob = [&](const IRECT& plate, int column, const char* label, int paramIdx, int ctrlTag = kNoTag) {
+      const IRECT cell = plate.GetReducedFromLeft(92.f + column * 76.f).GetFromLeft(76.f).GetPadded(0.f, -8.f, 0.f, -8.f);
+      auto* pKnob = new WalkmanKnob(cell, paramIdx, label, 15.f, COLOR_WHITE);
+      pGraphics->AttachControl(pKnob, ctrlTag);
+      return pKnob;
+    };
 
-    const IRECT jitterSwitches = jitterPlate.GetFromRight(160.f).GetPadded(-8.f, -9.f, -22.f, -9.f);
     const IText switchText(13.f, kColorInk.WithOpacity(0.45f), FONT_PRINT);
-    pGraphics->AttachControl(new SlideSwitch(jitterSwitches.GetGridCell(0, 2, 1).GetPadded(0.f, 0.f, 0.f, -4.f), kJitterStepped, "SMOOTH", "STEPPED", switchText, kColorInk, kColorInk));
-    pGraphics->AttachControl(new SlideSwitch(jitterSwitches.GetGridCell(1, 2, 1).GetPadded(0.f, -2.f, 0.f, -2.f), kJitterLink, "L / R", "LINKED", switchText, kColorInk, kColorInk));
+
+    attachPanelKnob(jitterPlate, 0, "Center", kJitterCenter);
+    attachPanelKnob(jitterPlate, 1, "Depth", kJitterDepth, kCtrlTagJitterDepth)->SetLimitParam(kJitterCenter);
+    attachPanelKnob(jitterPlate, 2, "Rate", kJitterRate);
+    attachPanelKnob(jitterPlate, 3, "Mix", kJitterMix);
+    const IRECT jitterSwitches = jitterPlate.GetFromRight(138.f).GetPadded(0.f, -9.f, -14.f, -9.f);
+    pGraphics->AttachControl(new SlideSwitch(jitterSwitches.GetGridCell(0, 2, 1).GetPadded(0.f, 0.f, 0.f, -4.f), kJitterStepped, switchText,
+                                             {{"SMOOTH", kColorInk}, {"STEPPED", kColorInk}}));
+    pGraphics->AttachControl(new SlideSwitch(jitterSwitches.GetGridCell(1, 2, 1).GetPadded(0.f, -2.f, 0.f, -2.f), kJitterLink, switchText,
+                                             {{"L / R", kColorInk}, {"LINKED", kColorInk}}));
+
+    attachPanelKnob(noisePlate, 0, "Level", kNoiseLevel);
+    attachPanelKnob(noisePlate, 1, "Fade", kNoiseFade);
+    attachPanelKnob(noisePlate, 2, "Width", kNoiseWidth);
+    pGraphics->AttachControl(new SlideSwitch(noisePlate.GetFromRight(124.f).GetPadded(0.f, 0.f, -12.f, 0.f).GetMidVPadded(21.f), kNoiseColor, switchText,
+                                             {{"WHITE", kColorInk}, {"PINK", kColorInk}, {"BROWN", kColorInk}}));
 
     // Oscilloscope legend
-    const IRECT legend(590.f, 555.f, 736.f, 570.f);
+    const IRECT legend(870.f, 555.f, 1016.f, 570.f);
     pGraphics->AttachControl(new ITextControl(legend.GetFromRight(60.f), "ORIGINAL", IText(12.f, kColorCream, FONT_PRINT, EAlign::Far)));
     pGraphics->AttachControl(new ITextControl(legend.GetReducedFromRight(60.f), "OUTPUT", IText(12.f, kColorOrange, FONT_PRINT, EAlign::Far)));
 
