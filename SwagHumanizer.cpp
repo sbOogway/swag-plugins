@@ -34,7 +34,7 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     const IRECT tubePlate(20.f, 460.f, 1020.f, 570.f);
     pGraphics->AttachControl(new WalkmanChassis(bounds, faceplate, jitterPlate, noisePlate, tubePlate));
     pGraphics->AttachControl(new SlideSwitch(IRECT(888.f, 14.f, 1012.f, 72.f), kDry, IText(17.f, kColorSilver.WithOpacity(0.45f), FONT_LOGO),
-                                             {{"WET", kColorOrange}, {"DRY", kColorCream}}));
+                                             {{"WET", kColorOrange}, {"DRY", kColorCream, true}}));
     pGraphics->AttachControl(new Oscilloscope(IRECT(20.f, 580.f, 1020.f, 674.f)), kCtrlTagScope);
 
     auto attachKnob = [&](int column, const char* label, int paramIdx, int speedParamIdx, int amountParamIdx, int liveTag) {
@@ -82,6 +82,16 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
       attachPanelKnob(tubePlate, i, tubeKnobs[i].first, tubeKnobs[i].second, kNoTag, 134.f);
     pGraphics->AttachControl(new SlideSwitch(tubePlate.GetFromRight(204.f).GetPadded(0.f, 0.f, -24.f, 0.f).GetMidVPadded(21.f), kTubeType, switchText,
                                              {{"TRIODE", kColorInk}, {"PUSH-PULL", kColorInk}}));
+
+    // Each panel can be bypassed, below its title. The main one has no title
+    auto attachBypass = [&](const IRECT& bounds, int paramIdx) {
+      pGraphics->AttachControl(new SlideSwitch(bounds, paramIdx, switchText, {{"WET", kColorInk}, {"DRY", kColorInk, true}}));
+    };
+
+    attachBypass(IRECT(46.f, 102.f, 114.f, 140.f), kDriftDry);
+
+    for (auto [pPlate, paramIdx] : {std::pair{&jitterPlate, kJitterDry}, {&noisePlate, kNoiseDry}, {&tubePlate, kTubeDry}})
+      attachBypass(IRECT(pPlate->L + 16.f, pPlate->T + 55.f, pPlate->L + 84.f, pPlate->T + 93.f), paramIdx);
 
     // Oscilloscope legend
     const IRECT legend(870.f, 675.f, 1016.f, 690.f);

@@ -163,7 +163,7 @@ private:
   static void DrawTitledPlate(IGraphics& g, const IRECT& r, const char* title, uint32_t seed)
   {
     DrawPlate(g, r, seed);
-    const IRECT titleBounds = r.GetFromLeft(88.f).GetReducedFromLeft(16.f);
+    const IRECT titleBounds = r.GetFromLeft(88.f).GetReducedFromLeft(16.f).GetReducedFromTop(18.f).GetFromTop(30.f);
     g.DrawText(IText(20.f, kColorInk, FONT_LOGO, EAlign::Near, EVAlign::Middle), title, titleBounds);
     DrawSpecks(g, titleBounds.GetMidVPadded(10.f), 50, kColorSilver, seed + 3);
   }
@@ -349,6 +349,7 @@ public:
   {
     const char* label; // a string literal
     IColor selectedColor;
+    bool off = false; // grey instead of orange
   };
 
   SlideSwitch(const IRECT& bounds, int paramIdx, const IText& text, const std::vector<Position>& positions)
@@ -386,8 +387,11 @@ public:
     g.DrawRoundRect(COLOR_WHITE.WithOpacity(0.2f), slot, 6.f);
 
     const IRECT thumb = slot.GetGridCell(selected, 1, mNumStates).GetPadded(-3.f);
+    const bool off = mPositions[selected].off;
+    const IColor top = off ? (mMouseIsOver ? IColor(255, 180, 182, 184) : IColor(255, 150, 152, 154)) : (mMouseIsOver ? IColor(255, 255, 150, 70) : kColorOrange);
+    const IColor bottom = off ? IColor(255, 92, 94, 98) : IColor(255, 176, 78, 14);
     g.PathRoundRect(thumb, 4.f);
-    g.PathFill(IPattern::CreateLinearGradient(thumb, EDirection::Vertical, {{mMouseIsOver ? IColor(255, 255, 150, 70) : kColorOrange, 0.f}, {IColor(255, 176, 78, 14), 1.f}}));
+    g.PathFill(IPattern::CreateLinearGradient(thumb, EDirection::Vertical, {{top, 0.f}, {bottom, 1.f}}));
 
     for (int i = -2; i <= 2; i++)
     {

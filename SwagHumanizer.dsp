@@ -40,13 +40,18 @@ tubeTone  = hslider("[22]Tube Tone [unit:%]", 0, -100, 100, 1) / 100; // darker 
 tubeSag   = hslider("[23]Tube Sag [unit:%]", 25, 0, 100, 1) / 100;
 tubeWear  = hslider("[24]Tube Wear [unit:%]", 25, 0, 100, 1) / 100;
 tubeMix   = hslider("[25]Tube Mix [unit:%]", 100, 0, 100, 1) / 100;
+// Bypass one panel each, at the same latency
+driftDry  = checkbox("[26]Drift Dry");
+jitterDry = checkbox("[27]Jitter Dry");
+noiseDry  = checkbox("[28]Noise Dry");
+tubeDry   = checkbox("[29]Tube Dry");
 // Not a plug-in parameter: set from C++, so that every instance drifts differently
-seed         = nentry("[26]Seed [hidden:1]", 1, 1, 2147483647, 1);
+seed         = nentry("[30]Seed [hidden:1]", 1, 1, 2147483647, 1);
 
 // The modulated knob positions, for the UI. The order matches ECtrlTags in SwagHumanizer.h
-driftLive  = hbargraph("[27]Drift Live", 0, 1);
-rateLive   = hbargraph("[28]Rate Live", 0, 1);
-stereoLive = hbargraph("[29]Stereo Live", 0, 1);
+driftLive  = hbargraph("[31]Drift Live", 0, 1);
+rateLive   = hbargraph("[32]Rate Live", 0, 1);
+stereoLive = hbargraph("[33]Stereo Live", 0, 1);
 
 kMaxDrift = 25;
 kMinRate = 0.5;
@@ -114,7 +119,10 @@ depth = (2 ^ (driftMod / 1200) - 1) / rateMod * ma.SR;
 excursion(x) = (+(depth * x) : *(ba.tau2pole(4)) : max(-kMaxExcursion) : min(kMaxExcursion)) ~ _;
 
 // 4th order Lagrange interpolation, to keep the high end
-wet(e) = de.fdelayltv(4, kMaxDelay, kCenter + e);
+wet(e, in) = moved + slew(0.005, driftDry) * (de.delay(kMaxDelay, kCenter, in) - moved)
+with {
+  moved = in : de.fdelayltv(4, kMaxDelay, kCenter + e);
+};
 
 //---------------------------------- Jitter ----------------------------------
 
@@ -137,7 +145,7 @@ smoothJitter(r) = de.fdelayltv(4, kMaxDelay, max(kMinJitterDelay, centerSmooth +
 // Stepped: crossfades to a second tap at each jump, so there is no click and no pitch bend
 steppedJitter(r) = de.sdelay(kMaxDelay, int(0.005 * ma.SR), max(0, centerFrames + int(r * depthFrames)));
 
-jitter(rSmooth, rStepped, in) = straight + slew(0.02, jitterMix) * (moved - straight)
+jitter(rSmooth, rStepped, in) = straight + slew(0.02, jitterMix * (1 - jitterDry)) * (moved - straight)
 with {
   straight = in : de.fdelayltv(4, kMaxDelay, centerSmooth);
   a = in : smoothJitter(rSmooth);
@@ -217,7 +225,7 @@ with {
 tubes(l, r) = channel(l, tubeBiasOf(536870923), tubeBiasOf(894784871)), channel(r, tubeBiasOf(1252698793), tubeBiasOf(1968526673))
 with {
   level = tubeMakeup * tubeSupply(l, r);
-  channel(x, biasA, biasB) = x + slew(0.02, tubeDrive > 0) * (mixed - x)
+  channel(x, biasA, biasB) = x + slew(0.02, (tubeDrive > 0) * (1 - tubeDry)) * (mixed - x)
   with {
     clean = tubeClean(x);
     mixed = clean + slew(0.02, tubeMix) * (tubeTilt(tube(biasA, biasB, x) * level) - clean);
@@ -252,7 +260,7 @@ follow(x) = (\(y).(max(x, y * ba.tau2pole(noiseFade / log(1000)) * (y > 1e-7))))
 
 // The noise is at its full level when the sound peaks at -12 dB or above, and proportionally quieter below that
 noiseGain(l, r) = min(1, follow(max(abs(l), abs(r))) / ba.db2linear(-12))
-                  * slew(0.02, ba.db2linear(noiseLevel) * (noiseLevel > kNoiseOff));
+                  * slew(0.02, ba.db2linear(noiseLevel) * (noiseLevel > kNoiseOff) * (1 - noiseDry));
 
 addNoise(l, r) = l + g * noiseL, r + g * noiseR
 with {

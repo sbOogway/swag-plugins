@@ -38,6 +38,10 @@ enum EParams
   kTubeSag,
   kTubeWear,
   kTubeMix,
+  kDriftDry,
+  kJitterDry,
+  kNoiseDry,
+  kTubeDry,
   kNumParams
 };
 
