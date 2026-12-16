@@ -6,6 +6,7 @@ Humanizes audio with slow random pitch drift. The DSP is written in Faust (`Swag
 - **Stereo**: 0% = left and right drift together, 100% = independently
 - **LFO Speed / LFO Amount**: a sine LFO for each knob. The orange dot shows the value after the LFO
 - **WET / DRY**: compare with the unprocessed signal, at the same latency. The large switch bypasses everything, and the small ones bypass their own panel
+- **SOLO**: bypasses all the panels that aren't soloed. A panel that is set to DRY stays dry. The cables stay as they are
 - **Jitter**: moves the timing randomly, earlier and later. Off while Depth is 0
   - **Center**: the lookahead, which limits how much earlier the sound can get. It adds latency
   - **Depth / Rate**: how far and how often the timing moves. Depth has no effect above Center

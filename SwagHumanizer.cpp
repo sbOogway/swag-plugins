@@ -4,6 +4,9 @@
 
 #include <random>
 
+// The WET/DRY switches of the panels, which all depend on every SOLO button
+static constexpr const char* kWetDryGroup = "WetDry";
+
 SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
 : iplug::Plugin(info, MakeConfig(kNumParams, kNumPresets))
 , mSeed(static_cast<int>(std::random_device{}() >> 1) | 1)
@@ -20,6 +23,11 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
 
   for (int dst = 0; dst < Patch::kNumNodes; dst++)
     GetParam(kPatch + dst)->InitInt(patchNames[dst], Patch::Default().sources[dst], 0, Patch::kMaxMask, "", IParam::kFlagCannotAutomate);
+
+  const char* soloNames[kNumModules] = {"Drift Solo", "Jitter Solo", "Tube Solo", "Noise Solo", "Crackle Solo", "Dropout Solo"};
+
+  for (int module = 0; module < kNumModules; module++)
+    GetParam(kSolo + module)->InitBool(soloNames[module], false);
 
   GetParam(kNoiseLevel)->SetDisplayText(kNoiseOff, "Off");
   GetParam(kTubeDrive)->SetDisplayText(0., "Off");
@@ -111,17 +119,15 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     for (auto [pPlate, label, paramIdx] : bottomKnobs)
       attachPanelKnob(*pPlate, column++ % 3, label, paramIdx, kNoTag, 70.f, 114.f);
 
-    // Each panel can be bypassed, below its title. The main one has no title
-    auto attachBypass = [&](const IRECT& bounds, int paramIdx) {
-      pGraphics->AttachControl(new WetDrySwitch(bounds, paramIdx, switchText, kColorInk, kColorInk));
+    // Each panel can be bypassed or soloed, below its title. The main one has no title
+    auto attachWetDry = [&](float x, float y, EModule module) {
+      pGraphics->AttachControl(new WetDrySwitch(IRECT(x, y, x + 68.f, y + 60.f), kDryParams[module], kSolo, module, switchText, kColorInk), kNoTag, kWetDryGroup);
     };
 
-    attachBypass(IRECT(46.f, 102.f, 114.f, 140.f), kDriftDry);
+    attachWetDry(46.f, 98.f, kModuleDrift);
 
-    for (auto [pPlate, paramIdx] : {std::pair{&jitterPlate, kJitterDry}, {&noisePlate, kNoiseDry}, {&tubePlate, kTubeDry}, {&dropoutPlate, kDropoutDry}, {&cracklePlate, kCrackleDry},
-      //{&springPlate, kSpringDry}
-      })
-      attachBypass(IRECT(pPlate->L + 36.f, pPlate->T + 55.f, pPlate->L + 104.f, pPlate->T + 93.f), paramIdx);
+    for (auto [pPlate, module] : {std::pair{&jitterPlate, kModuleJitter}, {&noisePlate, kModuleNoise}, {&tubePlate, kModuleTubes}, {&dropoutPlate, kModuleDropouts}, {&cracklePlate, kModuleCrackle}})
+      attachWetDry(pPlate->L + 36.f, pPlate->T + 41.f, module);
 
     // Every panel has its input above its output on the left. The last one is the plug-in's output and input.
     // Attached after the panels, because the cables hang over them
@@ -146,8 +152,22 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
 
 void SwagHumanizer::OnParamChange(int paramIdx)
 {
+  // These also depend on the SOLO buttons, so ProcessBlock() sets them
+  if (paramIdx == kSpringDry || std::find(kDryParams.begin(), kDryParams.end(), paramIdx) != kDryParams.end())
+    return;
+
   for (IPlugFaust* pModule : mModules)
     pModule->OnParamChange(paramIdx);
+}
+
+bool SwagHumanizer::IsSoloedOut(int module) const
+{
+  bool anySolo = false;
+
+  for (int i = 0; i < kNumModules; i++)
+    anySolo |= GetParam(kSolo + i)->Bool();
+
+  return anySolo && !GetParam(kSolo + module)->Bool();
 }
 
 int SwagHumanizer::UnserializeState(const IByteChunk& chunk, int startPos)
@@ -188,6 +208,9 @@ void SwagHumanizer::OnParamChangeUI(int paramIdx, EParamSource source)
   // Show or hide the dots. The DSP stops sending their values when the LFO amount is 0
   if (IGraphics* pGraphics = GetUI())
   {
+    if (paramIdx >= kSolo && paramIdx < kSolo + kNumModules)
+      pGraphics->ForControlInGroup(kWetDryGroup, [](IControl* pControl) { pControl->SetDirty(false); });
+
     // The center limits the depth, which is shown on that knob
     if (paramIdx == kJitterCenter)
     {
@@ -215,6 +238,13 @@ void SwagHumanizer::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
   // It shows the left channel: a mix of both would partly cancel out when they drift apart
   for (int s = 0; s < nFrames; s++)
     mDryDelay[(mDryPos + s) & mask] = static_cast<float>(inputs[0][s]);
+
+  // The index of a widget is the same as that of its parameter
+  for (int module = 0; module < kNumModules; module++)
+    mModules[module]->SetParameterValue(kDryParams[module], GetParam(kDryParams[module])->Bool() || IsSoloedOut(module));
+
+  // The spring is part of the tubes module, and has a switch of its own in projects saved by older versions
+  mTubes.SetParameterValue(kSpringDry, GetParam(kSpringDry)->Bool() || IsSoloedOut(kModuleTubes));
 
   mRouter.Process(inputs, outputs, nFrames, GetPatch(), CalculateLatencies(), GetParam(kDry)->Bool(),
                   [this](int module, sample** in, sample** out, int n) { mModules[module]->ProcessBlock(in, out, n); });

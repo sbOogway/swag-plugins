@@ -170,7 +170,7 @@ private:
   static void DrawTitledPlate(IGraphics& g, const TitledPlate& plate, uint32_t seed)
   {
     DrawPlate(g, plate.bounds, seed);
-    const IRECT titleBounds = plate.bounds.GetFromLeft(126.f).GetReducedFromLeft(36.f).GetReducedFromTop(18.f).GetFromTop(30.f);
+    const IRECT titleBounds = plate.bounds.GetFromLeft(126.f).GetReducedFromLeft(36.f).GetReducedFromTop(10.f).GetFromTop(28.f);
     g.DrawText(IText(plate.titleSize, kColorInk, FONT_LOGO, EAlign::Near, EVAlign::Middle), plate.title, titleBounds);
     DrawSpecks(g, titleBounds.GetMidVPadded(10.f), 50, kColorSilver, seed + 3);
   }
@@ -417,12 +417,15 @@ private:
   std::vector<Position> mPositions;
 };
 
-/** A WET/DRY switch */
+/** A WET/DRY switch, with a SOLO button below it if it belongs to an effect. While any effect is soloed the others are bypassed,
+ * and their switches turn grey but keep their position */
 class WetDrySwitch final : public IControl
 {
 public:
+  /** Without a SOLO button */
   WetDrySwitch(const IRECT& bounds, int dryParamIdx, const IText& text, const IColor& wetColor, const IColor& dryColor)
   : IControl(bounds, dryParamIdx)
+  , mSwitchBounds(bounds)
   , mWetColor(wetColor)
   , mDryColor(dryColor)
   {
@@ -430,17 +433,94 @@ public:
     mDblAsSingleClick = true;
   }
 
-  void Draw(IGraphics& g) override
+  /** @param firstSoloParamIdx The solo parameter of the first module. The others follow in the order of EModule */
+  WetDrySwitch(const IRECT& bounds, int dryParamIdx, int firstSoloParamIdx, EModule module, const IText& text, const IColor& color)
+  : IControl(bounds, {dryParamIdx, firstSoloParamIdx + module})
+  , mSwitchBounds(bounds.GetReducedFromBottom(kSoloHeight + 5.f))
+  , mSoloBounds(bounds.GetFromBottom(kSoloHeight))
+  , mWetColor(color)
+  , mDryColor(color)
+  , mFirstSoloParamIdx(firstSoloParamIdx)
   {
-    SlideSwitch::DrawSwitch(g, mRECT, mText, {{"WET", mWetColor}, {"DRY", mDryColor, true}}, IsDry() ? 1 : 0, mMouseIsOver);
+    mText = text;
+    mDblAsSingleClick = true;
   }
 
-  void OnMouseDown(float x, float y, const IMouseMod& mod) override { SetValueFromUserInput(IsDry() ? 0. : 1.); }
+  void Draw(IGraphics& g) override
+  {
+    const bool bypassed = HasSolo() && !IsOn(kSolo) && IsAnySoloed();
+    SlideSwitch::DrawSwitch(g, mSwitchBounds, mText, {{"WET", bypassed ? mText.mFGColor : mWetColor, bypassed}, {"DRY", mDryColor, true}},
+                            IsOn(kDry) ? 1 : 0, mMouseOverVal == kDry);
+
+    if (!HasSolo())
+      return;
+
+    const bool on = IsOn(kSolo), over = mMouseOverVal == kSolo;
+    const IColor lit = over ? IColor(255, 255, 222, 110) : IColor(255, 244, 200, 60);
+    g.FillRoundRect(on ? lit : COLOR_BLACK.WithOpacity(over ? 0.25f : 0.12f), mSoloBounds, 4.f);
+    g.DrawRoundRect(COLOR_BLACK.WithOpacity(on ? 0.6f : 0.35f), mSoloBounds, 4.f);
+    g.DrawText(mText.WithFGColor(kColorInk.WithOpacity(on ? 1.f : 0.65f)), "SOLO", mSoloBounds);
+  }
+
+  void OnMouseDown(float x, float y, const IMouseMod& mod) override
+  {
+    const int valIdx = GetValIdxForPos(x, y);
+
+    if (valIdx > kNoValIdx)
+      SetValueFromUserInput(IsOn(valIdx) ? 0. : 1., valIdx);
+  }
+
+  void OnMouseOver(float x, float y, const IMouseMod& mod) override
+  {
+    SetMouseOverVal(GetValIdxForPos(x, y));
+    IControl::OnMouseOver(x, y, mod);
+  }
+
+  void OnMouseOut() override
+  {
+    SetMouseOverVal(kNoValIdx);
+    IControl::OnMouseOut();
+  }
+
+  int GetValIdxForPos(float x, float y) const override
+  {
+    if (mSwitchBounds.Contains(x, y))
+      return kDry;
+
+    return HasSolo() && mSoloBounds.Contains(x, y) ? kSolo : kNoValIdx;
+  }
 
 private:
-  bool IsDry() const { return GetValue() > 0.5; }
+  enum EVals { kDry = 0, kSolo };
+  static constexpr float kSoloHeight = 17.f;
 
+  bool HasSolo() const { return NVals() > 1; }
+  bool IsOn(int valIdx) const { return GetValue(valIdx) > 0.5; }
+
+  bool IsAnySoloed()
+  {
+    for (int module = 0; module < kNumModules; module++)
+    {
+      if (GetDelegate()->GetParam(mFirstSoloParamIdx + module)->Bool())
+        return true;
+    }
+
+    return false;
+  }
+
+  void SetMouseOverVal(int valIdx)
+  {
+    if (valIdx != mMouseOverVal)
+    {
+      mMouseOverVal = valIdx;
+      SetDirty(false);
+    }
+  }
+
+  IRECT mSwitchBounds, mSoloBounds;
   IColor mWetColor, mDryColor;
+  int mFirstSoloParamIdx = kNoParameter;
+  int mMouseOverVal = kNoValIdx;
 };
 
 /** The sockets on the panels, and the cables between them. This is on top of everything, but only takes the mouse where it is needed.

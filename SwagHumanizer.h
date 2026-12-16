@@ -57,7 +57,9 @@ enum EParams
   kSpringDry,
   // The cables that are plugged into each module, in the order of EModule, and into the output. See Patch::sources
   kPatch,
-  kNumParams = kPatch + Patch::kNumNodes
+  // One for each module, in the order of EModule
+  kSolo = kPatch + Patch::kNumNodes,
+  kNumParams = kSolo + kNumModules
 };
 
 // IPlugFaust sends the bargraphs in SwagHumanizer.dsp to these, in the same order
@@ -102,6 +104,11 @@ private:
   int CalculateLatency() const { return PatchRouter::TotalLatency(CalculateLatencies()); }
 
   Patch GetPatch() const;
+
+  /** Whether a module is bypassed because others are soloed */
+  bool IsSoloedOut(int module) const;
+
+  static constexpr std::array<int, kNumModules> kDryParams {kDriftDry, kJitterDry, kTubeDry, kNoiseDry, kCrackleDry, kDropoutDry}; // as EModule
 
   // Generated from SwagHumanizer.dsp at build time, see config/SwagHumanizer-win.props
   FAUST_BLOCK(DriftDSP, mDrift, "", 0);
