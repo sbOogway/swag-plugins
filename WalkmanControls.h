@@ -381,22 +381,25 @@ public:
     SetDirty(true);
   }
 
-  void Draw(IGraphics& g) override
-  {
-    const int selected = GetSelectedIdx();
-    const float labelHeight = mText.mSize + 3.f;
-    const IRECT labels = mRECT.GetFromTop(labelHeight);
-    const IRECT slot = mRECT.GetReducedFromTop(labelHeight + 3.f);
+  void Draw(IGraphics& g) override { DrawSwitch(g, mRECT, mText, mPositions, GetSelectedIdx(), mMouseIsOver); }
 
-    for (int i = 0; i < mNumStates; i++)
-      g.DrawText(i == selected ? mText.WithFGColor(mPositions[i].selectedColor) : mText, mPositions[i].label, labels.GetGridCell(i, 1, mNumStates));
+  /** For other controls that have a slide switch in them */
+  static void DrawSwitch(IGraphics& g, const IRECT& bounds, const IText& text, const std::vector<Position>& positions, int selected, bool mouseIsOver)
+  {
+    const int nPositions = static_cast<int>(positions.size());
+    const float labelHeight = text.mSize + 3.f;
+    const IRECT labels = bounds.GetFromTop(labelHeight);
+    const IRECT slot = bounds.GetReducedFromTop(labelHeight + 3.f);
+
+    for (int i = 0; i < nPositions; i++)
+      g.DrawText(i == selected ? text.WithFGColor(positions[i].selectedColor) : text, positions[i].label, labels.GetGridCell(i, 1, nPositions));
 
     g.FillRoundRect(IColor(255, 18, 22, 30), slot, 6.f);
     g.DrawRoundRect(COLOR_WHITE.WithOpacity(0.2f), slot, 6.f);
 
-    const IRECT thumb = slot.GetGridCell(selected, 1, mNumStates).GetPadded(-3.f);
-    const bool off = mPositions[selected].off;
-    const IColor top = off ? (mMouseIsOver ? IColor(255, 180, 182, 184) : IColor(255, 150, 152, 154)) : (mMouseIsOver ? IColor(255, 255, 150, 70) : kColorOrange);
+    const IRECT thumb = slot.GetGridCell(selected, 1, nPositions).GetPadded(-3.f);
+    const bool off = positions[selected].off;
+    const IColor top = off ? (mouseIsOver ? IColor(255, 180, 182, 184) : IColor(255, 150, 152, 154)) : (mouseIsOver ? IColor(255, 255, 150, 70) : kColorOrange);
     const IColor bottom = off ? IColor(255, 92, 94, 98) : IColor(255, 176, 78, 14);
     g.PathRoundRect(thumb, 4.f);
     g.PathFill(IPattern::CreateLinearGradient(thumb, EDirection::Vertical, {{top, 0.f}, {bottom, 1.f}}));
@@ -412,6 +415,32 @@ public:
 
 private:
   std::vector<Position> mPositions;
+};
+
+/** A WET/DRY switch */
+class WetDrySwitch final : public IControl
+{
+public:
+  WetDrySwitch(const IRECT& bounds, int dryParamIdx, const IText& text, const IColor& wetColor, const IColor& dryColor)
+  : IControl(bounds, dryParamIdx)
+  , mWetColor(wetColor)
+  , mDryColor(dryColor)
+  {
+    mText = text; // its color is for the position that isn't selected
+    mDblAsSingleClick = true;
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    SlideSwitch::DrawSwitch(g, mRECT, mText, {{"WET", mWetColor}, {"DRY", mDryColor, true}}, IsDry() ? 1 : 0, mMouseIsOver);
+  }
+
+  void OnMouseDown(float x, float y, const IMouseMod& mod) override { SetValueFromUserInput(IsDry() ? 0. : 1.); }
+
+private:
+  bool IsDry() const { return GetValue() > 0.5; }
+
+  IColor mWetColor, mDryColor;
 };
 
 /** The sockets on the panels, and the cables between them. This is on top of everything, but only takes the mouse where it is needed.

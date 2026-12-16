@@ -53,8 +53,7 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
                                                                     {dropoutPlate, "DROPOUTS", 15.f}, {cracklePlate, "CRACKLE", 15.f},
       //{springPlate, "SPRING", 15.f}
       }));
-    pGraphics->AttachControl(new SlideSwitch(IRECT(888.f, 14.f, 1012.f, 72.f), kDry, IText(17.f, kColorSilver.WithOpacity(0.45f), FONT_LOGO),
-                                             {{"WET", kColorOrange}, {"DRY", kColorCream, true}}));
+    pGraphics->AttachControl(new WetDrySwitch(IRECT(888.f, 14.f, 1012.f, 72.f), kDry, IText(17.f, kColorSilver.WithOpacity(0.45f), FONT_LOGO), kColorOrange, kColorCream));
     pGraphics->AttachControl(new Oscilloscope(IRECT(20.f, 700.f, 1020.f, 794.f)), kCtrlTagScope);
 
     auto attachKnob = [&](int column, const char* label, int paramIdx, int speedParamIdx, int amountParamIdx, int liveTag) {
@@ -114,7 +113,7 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
 
     // Each panel can be bypassed, below its title. The main one has no title
     auto attachBypass = [&](const IRECT& bounds, int paramIdx) {
-      pGraphics->AttachControl(new SlideSwitch(bounds, paramIdx, switchText, {{"WET", kColorInk}, {"DRY", kColorInk, true}}));
+      pGraphics->AttachControl(new WetDrySwitch(bounds, paramIdx, switchText, kColorInk, kColorInk));
     };
 
     attachBypass(IRECT(46.f, 102.f, 114.f, 140.f), kDriftDry);
