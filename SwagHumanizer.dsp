@@ -4,8 +4,8 @@
 // pitch shift (ratio = 1 - d(delay)/dt), so there are no grains or crossfades as in a pitch shifter.
 // The pitch always averages out to the original: it drifts around the note, it doesn't transpose it.
 //
-// It is followed by a jitter stage, which moves the timing randomly, earlier and later, and by background
-// noise that follows the volume of the sound.
+// It is followed by a jitter stage, which moves the timing randomly, earlier and later, by tube saturation, and by
+// background noise that follows the volume of the sound.
 
 declare name "SwagHumanizer";
 declare options "[midi:off]";
@@ -34,13 +34,19 @@ noiseLevel = hslider("[16]Noise Level [unit:dB]", kNoiseOff, kNoiseOff, -30, 0.1
 noiseColor = nentry("[17]Noise Color [style:menu{'White':0;'Pink':1;'Brown':2}]", 1, 0, 2, 1);
 noiseFade  = hslider("[18]Noise Fade [unit:s][scale:log]", 0.5, 0.05, 3, 0.01);
 noiseWidth = hslider("[19]Noise Width [unit:%]", 100, 0, 100, 1) / 100;
+tubeDrive = hslider("[20]Tube Drive [unit:%]", 0, 0, 100, 0.1) / 100; // off at the minimum
+tubeType  = nentry("[21]Tube Type [style:menu{'Triode':0;'Push-Pull':1}]", 0, 0, 1, 1);
+tubeTone  = hslider("[22]Tube Tone [unit:%]", 0, -100, 100, 1) / 100; // darker below 0, brighter above
+tubeSag   = hslider("[23]Tube Sag [unit:%]", 25, 0, 100, 1) / 100;
+tubeWear  = hslider("[24]Tube Wear [unit:%]", 25, 0, 100, 1) / 100;
+tubeMix   = hslider("[25]Tube Mix [unit:%]", 100, 0, 100, 1) / 100;
 // Not a plug-in parameter: set from C++, so that every instance drifts differently
-seed         = nentry("[20]Seed [hidden:1]", 1, 1, 2147483647, 1);
+seed         = nentry("[26]Seed [hidden:1]", 1, 1, 2147483647, 1);
 
 // The modulated knob positions, for the UI. The order matches ECtrlTags in SwagHumanizer.h
-driftLive  = hbargraph("[21]Drift Live", 0, 1);
-rateLive   = hbargraph("[22]Rate Live", 0, 1);
-stereoLive = hbargraph("[23]Stereo Live", 0, 1);
+driftLive  = hbargraph("[27]Drift Live", 0, 1);
+rateLive   = hbargraph("[28]Rate Live", 0, 1);
+stereoLive = hbargraph("[29]Stereo Live", 0, 1);
 
 kMaxDrift = 25;
 kMinRate = 0.5;
@@ -139,6 +145,85 @@ with {
   moved = a + slew(0.01, jitterStepped) * (b - a);
 };
 
+//---------------------------------- Tubes -----------------------------------
+
+// One tube clips softly around its bias, x / sqrt(1 + x^2) here. The bias is off center, so one side clips first:
+// - triode: a single tube. Mostly the 2nd harmonic until it is driven hard
+// - push-pull: two tubes biased in opposite directions, which cancels the even harmonics
+// This shapes the sound like tubes do, it isn't a circuit simulation.
+
+tubePushPull = slew(0.01, tubeType);
+tubeBias = 0.5 - 0.3 * tubePushPull;
+tubeGain = ba.db2linear(-18 + 42 * slew(0.02, tubeDrive) + 5 * tubePushPull);
+tubeSlope = (1 + tubeBias ^ 2) ^ -1.5; // the gain of quiet sounds through the curve
+
+// Worn tubes: each bias wanders on its own, so the tone and level do too, and the pairs stop matching
+tubeBiasOf(s) = tubeBias + slew(0.05, tubeWear) * 0.45 * randomSmooth(0.5, seedInt + s);
+
+// The curves run at twice the sample rate, and average between neighbouring samples, to avoid aliasing
+// (as aa.sinarctanStable). The half-band filters are allpass pairs, with 58 dB rejection, so they only add about 2 samples
+// of delay. The last filter brings back the high end lost by averaging.
+// "even" and "odd" are the two samples at twice the rate for each one at the normal rate
+allpass1(a, x) = a * x + x' : (+ ~ *(0 - a));
+halfBandA = allpass1(0.0694595) : allpass1(0.5423906);
+halfBandB = allpass1(0.2681237) : allpass1(0.8374315);
+oversample(shape, x) = 0.5 * (halfBandA(shape(odd, even)) + halfBandB(shape(even, odd'))) : *(1.1) : (+ ~ *(-0.1))
+with {
+  even = halfBandA(x);
+  odd = halfBandB(x);
+};
+
+// The offset of the bias is removed, so silence stays silent
+tubeCurve(b, x, last) = (x + last + 2 * b) / (F(x + b) + F(last + b)) - b / F(b)
+with {
+  F(v) = sqrt(1 + v * v);
+};
+
+tube(biasA, biasB, x) = oversample(shape, x * tubeGain) : /(tubeGain * tubeSlope) : fi.dcblockerat(5)
+with {
+  shape(x, last) = a + 0.5 * tubePushPull * (b - a)
+  with {
+    a = tubeCurve(biasA, x, last);
+    b = tubeCurve(0 - biasB, x, last);
+  };
+};
+
+// Without a curve, so that it lines up with the tubes
+tubeClean = oversample(\(x, last).(0.5 * (x + last)));
+
+// Makes up for the level lost by clipping, for a sound at -18 dB RMS. Fitted to the curves above
+tubeMakeup = (1 + (level / knee) ^ p) ^ (1 / p)
+with {
+  level = ba.db2linear(-18) * tubeGain;
+  knee = 1.1 - 0.13 * tubePushPull;
+  p = 2.45 - 0.95 * tubePushPull;
+};
+
+// The power supply droops with the load, and takes a moment to recover. Both channels share it
+tubeSupply(l, r) = droop(clip(2 * ba.db2linear(-18) * tubeGain)) / droop(load)
+with {
+  clip(x) = x / sqrt(1 + x * x);
+  droop(x) = 1 + 1.5 * slew(0.02, tubeSag) * x;
+  load = clip(max(abs(l), abs(r)) * tubeGain) : (\(y, x).(max(x, y * ba.tau2pole(0.15) * (y > 1e-7)))) ~ _ : si.smooth(ba.tau2pole(0.01));
+};
+
+// Tilts around 800 Hz, where the level stays the same. At most +3 dB on one side and -12 dB on the other
+tubeTilt(x) = (low / g + (x - low) * g) / sqrt(0.5 * (g * g + 1 / (g * g)))
+with {
+  low = fi.lowpass(1, 800, x);
+  g = ba.db2linear(7.5 * slew(0.02, tubeTone));
+};
+
+tubes(l, r) = channel(l, tubeBiasOf(536870923), tubeBiasOf(894784871)), channel(r, tubeBiasOf(1252698793), tubeBiasOf(1968526673))
+with {
+  level = tubeMakeup * tubeSupply(l, r);
+  channel(x, biasA, biasB) = x + slew(0.02, tubeDrive > 0) * (mixed - x)
+  with {
+    clean = tubeClean(x);
+    mixed = clean + slew(0.02, tubeMix) * (tubeTilt(tube(biasA, biasB, x) * level) - clean);
+  };
+};
+
 //---------------------------------- Noise -----------------------------------
 
 // White, pink or brown noise. The gains make white noise 0 dB RMS below 20 kHz, and the others as loud as that (K-weighted)
@@ -183,4 +268,4 @@ wetDry(in, w) = w + slew(0.005, dry) * ((in : de.fdelayltv(4, kMaxDelay, kCenter
 effect(slope, smooth, stepped) = wet(excursion(slope)) : jitter(smooth, stepped);
 
 process(inL, inR) = (inL : effect(slopeL, smoothL, steppedL)), (inR : effect(slopeR, smoothR, steppedR))
-                    : addNoise : wetDry(inL), wetDry(inR);
+                    : tubes : addNoise : wetDry(inL), wetDry(inR);

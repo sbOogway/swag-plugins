@@ -89,11 +89,12 @@ inline void DrawScrew(IGraphics& g, float x, float y, float angle)
 class WalkmanChassis final : public IControl
 {
 public:
-  WalkmanChassis(const IRECT& bounds, const IRECT& faceplate, const IRECT& jitterPlate, const IRECT& noisePlate)
+  WalkmanChassis(const IRECT& bounds, const IRECT& faceplate, const IRECT& jitterPlate, const IRECT& noisePlate, const IRECT& tubePlate)
   : IControl(bounds)
   , mFaceplate(faceplate)
   , mJitterPlate(jitterPlate)
   , mNoisePlate(noisePlate)
+  , mTubePlate(tubePlate)
   {
     mIgnoreMouse = true;
   }
@@ -156,6 +157,7 @@ private:
 
     DrawTitledPlate(g, mJitterPlate, "JITTER", 4321);
     DrawTitledPlate(g, mNoisePlate, "NOISE", 8765);
+    DrawTitledPlate(g, mTubePlate, "TUBES", 2468);
   }
 
   static void DrawTitledPlate(IGraphics& g, const IRECT& r, const char* title, uint32_t seed)
@@ -186,7 +188,7 @@ private:
     g.DrawRoundRect(COLOR_BLACK.WithOpacity(0.35f), r, 8.f);
   }
 
-  IRECT mFaceplate, mJitterPlate, mNoisePlate;
+  IRECT mFaceplate, mJitterPlate, mNoisePlate, mTubePlate;
   ILayerPtr mLayer;
 };
 

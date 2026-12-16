@@ -12,6 +12,7 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
   mFaust.Init();
   mFaust.CreateIPlugParameters(this, 0, kNumParams);
   GetParam(kNoiseLevel)->SetDisplayText(kNoiseOff, "Off");
+  GetParam(kTubeDrive)->SetDisplayText(0., "Off");
 
 #if IPLUG_EDITOR // http://bit.ly/2S64BDd
   mMakeGraphicsFunc = [&]() {
@@ -30,10 +31,11 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     const IRECT faceplate(20.f, 88.f, 1020.f, 330.f);
     const IRECT jitterPlate(20.f, 340.f, 562.f, 450.f);
     const IRECT noisePlate(572.f, 340.f, 1020.f, 450.f);
-    pGraphics->AttachControl(new WalkmanChassis(bounds, faceplate, jitterPlate, noisePlate));
+    const IRECT tubePlate(20.f, 460.f, 1020.f, 570.f);
+    pGraphics->AttachControl(new WalkmanChassis(bounds, faceplate, jitterPlate, noisePlate, tubePlate));
     pGraphics->AttachControl(new SlideSwitch(IRECT(888.f, 14.f, 1012.f, 72.f), kDry, IText(17.f, kColorSilver.WithOpacity(0.45f), FONT_LOGO),
                                              {{"WET", kColorOrange}, {"DRY", kColorCream}}));
-    pGraphics->AttachControl(new Oscilloscope(IRECT(20.f, 460.f, 1020.f, 554.f)), kCtrlTagScope);
+    pGraphics->AttachControl(new Oscilloscope(IRECT(20.f, 580.f, 1020.f, 674.f)), kCtrlTagScope);
 
     auto attachKnob = [&](int column, const char* label, int paramIdx, int speedParamIdx, int amountParamIdx, int liveTag) {
       const IRECT cell = faceplate.GetGridCell(column, 1, 3).GetPadded(-8.f);
@@ -49,9 +51,9 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     attachKnob(1, "RATE", kRate, kRateLFOSpeed, kRateLFOAmount, kCtrlTagRateLive);
     attachKnob(2, "STEREO", kStereo, kStereoLFOSpeed, kStereoLFOAmount, kCtrlTagStereoLive);
 
-    // Both small panels have a title, a row of knobs, and switches on the right
-    auto attachPanelKnob = [&](const IRECT& plate, int column, const char* label, int paramIdx, int ctrlTag = kNoTag) {
-      const IRECT cell = plate.GetReducedFromLeft(92.f + column * 76.f).GetFromLeft(76.f).GetPadded(0.f, -8.f, 0.f, -8.f);
+    // The small panels have a title, a row of knobs, and switches on the right
+    auto attachPanelKnob = [&](const IRECT& plate, int column, const char* label, int paramIdx, int ctrlTag = kNoTag, float spacing = 76.f) {
+      const IRECT cell = plate.GetReducedFromLeft(92.f + column * spacing).GetFromLeft(spacing).GetPadded(0.f, -8.f, 0.f, -8.f);
       auto* pKnob = new WalkmanKnob(cell, paramIdx, label, 15.f, COLOR_WHITE);
       pGraphics->AttachControl(pKnob, ctrlTag);
       return pKnob;
@@ -75,14 +77,20 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     pGraphics->AttachControl(new SlideSwitch(noisePlate.GetFromRight(124.f).GetPadded(0.f, 0.f, -12.f, 0.f).GetMidVPadded(21.f), kNoiseColor, switchText,
                                              {{"WHITE", kColorInk}, {"PINK", kColorInk}, {"BROWN", kColorInk}}));
 
+    const std::pair<const char*, int> tubeKnobs[] = {{"Drive", kTubeDrive}, {"Tone", kTubeTone}, {"Sag", kTubeSag}, {"Wear", kTubeWear}, {"Mix", kTubeMix}};
+    for (int i = 0; i < 5; i++)
+      attachPanelKnob(tubePlate, i, tubeKnobs[i].first, tubeKnobs[i].second, kNoTag, 134.f);
+    pGraphics->AttachControl(new SlideSwitch(tubePlate.GetFromRight(204.f).GetPadded(0.f, 0.f, -24.f, 0.f).GetMidVPadded(21.f), kTubeType, switchText,
+                                             {{"TRIODE", kColorInk}, {"PUSH-PULL", kColorInk}}));
+
     // Oscilloscope legend
-    const IRECT legend(870.f, 555.f, 1016.f, 570.f);
+    const IRECT legend(870.f, 675.f, 1016.f, 690.f);
     pGraphics->AttachControl(new ITextControl(legend.GetFromRight(60.f), "ORIGINAL", IText(12.f, kColorCream, FONT_PRINT, EAlign::Far)));
     pGraphics->AttachControl(new ITextControl(legend.GetReducedFromRight(60.f), "OUTPUT", IText(12.f, kColorOrange, FONT_PRINT, EAlign::Far)));
 
     WDL_String buildInfoStr;
     GetBuildInfoStr(buildInfoStr, __DATE__, __TIME__);
-    pGraphics->AttachControl(new ITextControl(IRECT(24.f, 555.f, 500.f, 570.f), buildInfoStr.Get(), IText(11.f, kColorSilver.WithOpacity(0.6f), FONT_PRINT, EAlign::Near)));
+    pGraphics->AttachControl(new ITextControl(IRECT(24.f, 675.f, 500.f, 690.f), buildInfoStr.Get(), IText(11.f, kColorSilver.WithOpacity(0.6f), FONT_PRINT, EAlign::Near)));
   };
 #endif
 }

@@ -11,6 +11,13 @@ Humanizes audio with slow random pitch drift. The DSP is written in Faust (`Swag
   - **Depth / Rate**: how far and how often the timing moves. Depth has no effect above Center
   - **SMOOTH / STEPPED**: tape-like wow and flutter, or jumps without pitch changes
   - **L / R / LINKED**: independent or identical jitter on the left and right
+- **Tubes**: analog-style saturation, before the noise. Off while Drive is 0
+  - **Drive**: from barely audible warmth to crunch. The volume stays about the same
+  - **Tone**: darker to the left, brighter to the right
+  - **Sag**: loud hits pull the level down, and it takes a moment to recover
+  - **Wear**: how much the tubes wander, separately on the left and right
+  - **Mix**: blends in the sound without saturation
+  - **TRIODE / PUSH-PULL**: warm and lopsided (even harmonics), or firmer and more aggressive (odd harmonics)
 - **Noise**: background noise that gets louder and quieter with the sound
   - **Level**: the loudest it gets, when the sound peaks at -12 dB or above. Off at the minimum
   - **Fade**: how long it takes to fall by 60 dB when the sound stops

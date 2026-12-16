@@ -32,6 +32,12 @@ enum EParams
   kNoiseColor,
   kNoiseFade,
   kNoiseWidth,
+  kTubeDrive,
+  kTubeType,
+  kTubeTone,
+  kTubeSag,
+  kTubeWear,
+  kTubeMix,
   kNumParams
 };
 
