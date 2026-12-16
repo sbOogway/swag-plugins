@@ -3,12 +3,17 @@
   <PropertyGroup Label="UserMacros">
     <IPLUG2_ROOT>$(ProjectDir)..\..\..</IPLUG2_ROOT>
     <BINARY_NAME>SwagHumanizer</BINARY_NAME>
-    <EXTRA_ALL_DEFS>IGRAPHICS_NANOVG;IGRAPHICS_GL2</EXTRA_ALL_DEFS>
+    <EXTRA_ALL_DEFS>IGRAPHICS_NANOVG;IGRAPHICS_GL2;FAUST_COMPILED</EXTRA_ALL_DEFS>
     <EXTRA_DEBUG_DEFS />
     <EXTRA_RELEASE_DEFS />
     <EXTRA_TRACER_DEFS />
     <PDB_FILE>$(SolutionDir)build-win\pdbs\$(TargetName)_$(Platform).pdb</PDB_FILE>
     <BUILD_DIR>$(SolutionDir)build-win</BUILD_DIR>
+    <!-- FL Studio scans this folder by default, but not the per-user VST3 folder that iPlug2 normally copies to -->
+    <VST3_X64_PATH>$(CommonProgramW6432)\VST3</VST3_X64_PATH>
+    <FAUST_PATH Condition="'$(FAUST_PATH)'==''">$(ProgramW6432)\Faust</FAUST_PATH>
+    <FAUST_GEN_DIR>$(ProjectDir)..\build-win\faust</FAUST_GEN_DIR>
+    <EXTRA_INC_PATHS>$(FAUST_GEN_DIR);$(IPLUG2_ROOT)\IPlug\Extras\Faust;$(FAUST_PATH)\include</EXTRA_INC_PATHS>
     <CREATE_BUNDLE_SCRIPT>$(IPLUG2_ROOT)\Scripts\create_bundle.bat</CREATE_BUNDLE_SCRIPT>
   </PropertyGroup>
   <ImportGroup Label="PropertySheets">
@@ -34,6 +39,17 @@
       <Command>CALL "$(SolutionDir)scripts\prebuild-win.bat" "$(TargetExt)" "$(BINARY_NAME)" "$(Platform)" "$(TargetPath)" "$(OutDir)"</Command>
     </PreBuildEvent>
   </ItemDefinitionGroup>
+  <!-- Compile the Faust DSP to C++ when it changes. IPlugFaustGen.h includes the result as FaustCode.hpp -->
+  <ItemGroup>
+    <CustomBuild Include="$(ProjectDir)..\SwagHumanizer.dsp">
+      <Message>Compiling SwagHumanizer.dsp with faust</Message>
+      <Command>if not exist "$(FAUST_GEN_DIR)" mkdir "$(FAUST_GEN_DIR)"
+"$(FAUST_PATH)\bin\faust.exe" -i -double -cn HumanizerDSP -a "$(IPLUG2_ROOT)\IPlug\Extras\Faust\IPlugFaust_arch.cpp" -o "$(FAUST_GEN_DIR)\FaustCode.hpp" "%(FullPath)"</Command>
+      <AdditionalInputs>$(IPLUG2_ROOT)\IPlug\Extras\Faust\IPlugFaust_arch.cpp</AdditionalInputs>
+      <Outputs>$(FAUST_GEN_DIR)\FaustCode.hpp</Outputs>
+    </CustomBuild>
+    <ClCompile Include="$(IPLUG2_ROOT)\IPlug\Extras\Faust\IPlugFaust.cpp" />
+  </ItemGroup>
   <ItemGroup>
     <BuildMacro Include="BINARY_NAME">
       <Value>$(BINARY_NAME)</Value>

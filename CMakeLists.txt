@@ -16,6 +16,9 @@ include(${IPLUG2_DIR}/iPlug2.cmake)
 
 find_package(iPlug2 REQUIRED)
 
+# Finds an installed Faust (set FAUST_DIR if it isn't found)
+include(${IPLUG2_CMAKE_DIR}/Faust.cmake)
+
 # Build all formats except AUv3 (AUv3 is opt-in)
 # To include AUv3: FORMATS ALL_AUV3
 # To select specific formats: FORMATS APP VST3 AU
@@ -23,7 +26,14 @@ iplug_add_plugin(${PROJECT_NAME}
   SOURCES
     SwagHumanizer.cpp
     SwagHumanizer.h
+    SwagHumanizer.dsp
     resources/resource.h
   RESOURCES
     resources/fonts/Roboto-Regular.ttf
+)
+
+iplug_add_faust(${PROJECT_NAME}
+  DSP SwagHumanizer.dsp
+  CLASS HumanizerDSP
+  MODE COMPILED
 )
