@@ -609,9 +609,9 @@ public:
       for (int src = 0; src < Patch::kNumNodes; src++)
       {
         if (shown.Has(src, dst))
-          DrawCable(g, GetCurve(src, dst), src, shown.HasSound(src) && shown.IsHeard(dst) ? 0.85f : 0.35f);
+          DrawCable(g, GetCurve(src, dst), src, shown.HasSound(src) && shown.IsHeard(dst) ? 0.45f : 0.2f);
         else if (dragging && mDrag.patch.Has(src, dst))
-          DrawCable(g, GetCurve(src, dst), src, 0.15f); // will be unplugged
+          DrawCable(g, GetCurve(src, dst), src, 0.08f); // will be unplugged
       }
     }
 
@@ -950,13 +950,16 @@ private:
     };
 
     stroke(2.f, COLOR_BLACK.WithOpacity(0.25f), 6.f);
-    stroke(0.f, kColorInk, 6.f);
+    stroke(0.f, kColorInk.WithOpacity(0.5f), 6.f); // it shows through the color
     stroke(0.f, color, 4.f);
+
+    // The plugs cover nothing but the jacks, so they can be more solid
+    const float plugOpacity = std::min(1.f, opacity * 2.f);
 
     for (auto [x, y] : {std::pair {curve.x1, curve.y1}, {curve.x2, curve.y2}})
     {
-      g.FillCircle(kColorInk.WithOpacity(opacity), x, y, 6.5f);
-      g.FillCircle(color.WithOpacity(opacity), x, y, 5.f);
+      g.FillCircle(kColorInk.WithOpacity(plugOpacity), x, y, 6.5f);
+      g.FillCircle(color.WithOpacity(plugOpacity), x, y, 5.f);
     }
   }
 
