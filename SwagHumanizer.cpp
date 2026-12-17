@@ -57,7 +57,7 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     const IRECT dropoutPlate = bottomRow.GetFromLeft(333.f);
     const IRECT cracklePlate = bottomRow.GetFromRight(333.f);
     //const IRECT springPlate = bottomRow.GetFromRight(326.f);
-    pGraphics->AttachControl(new WalkmanChassis(bounds, faceplate, {{jitterPlate, "JITTER"}, {noisePlate, "NOISE"}, {tubePlate, "TUBES"},
+    pGraphics->AttachControl(new WalkmanChassis(bounds, faceplate, {{jitterPlate, "JITTER"}, {noisePlate, "NOISE"}, {tubePlate, "SATURATOR", 15.f},
                                                                     {dropoutPlate, "DROPOUTS", 15.f}, {cracklePlate, "CRACKLE", 15.f},
       //{springPlate, "SPRING", 15.f}
       }));
@@ -107,8 +107,8 @@ SwagHumanizer::SwagHumanizer(const InstanceInfo& info)
     const std::pair<const char*, int> tubeKnobs[] = {{"Drive", kTubeDrive}, {"Tone", kTubeTone}, {"Sag", kTubeSag}, {"Wear", kTubeWear}, {"Mix", kTubeMix}};
     for (int i = 0; i < 5; i++)
       attachPanelKnob(tubePlate, i, tubeKnobs[i].first, tubeKnobs[i].second, kNoTag, 130.f);
-    pGraphics->AttachControl(new SlideSwitch(tubePlate.GetFromRight(204.f).GetPadded(0.f, 0.f, -24.f, 0.f).GetMidVPadded(21.f), kTubeType, switchText,
-                                             {{"TRIODE", kColorInk}, {"PUSH-PULL", kColorInk}}));
+    pGraphics->AttachControl(new ButtonGrid(tubePlate.GetFromRight(222.f).GetPadded(0.f, 0.f, -14.f, 0.f).GetMidVPadded(33.f), kTubeType, switchText,
+                                            {"TRIODE", "PUSH-PULL", "TAPE", "TRANSFORMER"}));
 
     const std::tuple<const IRECT*, const char*, int> bottomKnobs[] = {
       {&dropoutPlate, "Rate", kDropoutRate}, {&dropoutPlate, "Depth", kDropoutDepth}, {&dropoutPlate, "Length", kDropoutLength},

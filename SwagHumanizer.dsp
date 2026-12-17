@@ -4,8 +4,8 @@
 // pitch shift (ratio = 1 - d(delay)/dt), so there are no grains or crossfades as in a pitch shifter.
 // The pitch always averages out to the original: it drifts around the note, it doesn't transpose it.
 //
-// The other effects are a jitter stage, which moves the timing randomly, earlier and later, tube saturation with a
-// spring reverb, background noise and crackle that follow the volume of the sound, and tape dropouts.
+// The other effects are a jitter stage, which moves the timing randomly, earlier and later, saturation like tubes,
+// tape or a transformer with a spring reverb, background noise and crackle that follow the volume of the sound, and tape dropouts.
 //
 // Each effect is compiled to a class of its own (see the end), and PatchRouter.h connects them.
 
@@ -37,7 +37,7 @@ noiseColor = nentry("[17]Noise Color [style:menu{'White':0;'Pink':1;'Brown':2}]"
 noiseFade  = hslider("[18]Noise Fade [unit:s][scale:log]", 0.5, 0.05, 3, 0.01);
 noiseWidth = hslider("[19]Noise Width [unit:%]", 100, 0, 100, 1) / 100;
 tubeDrive = hslider("[20]Tube Drive [unit:%]", 0, 0, 100, 0.1) / 100; // off at the minimum
-tubeType  = nentry("[21]Tube Type [style:menu{'Triode':0;'Push-Pull':1}]", 0, 0, 1, 1);
+tubeType  = nentry("[21]Tube Type [style:menu{'Triode':0;'Push-Pull':1;'Tape':2;'Transformer':3}]", 0, 0, 3, 1);
 tubeTone  = hslider("[22]Tube Tone [unit:%]", 0, -100, 100, 1) / 100; // darker below 0, brighter above
 tubeSag   = hslider("[23]Tube Sag [unit:%]", 25, 0, 100, 1) / 100;
 tubeWear  = hslider("[24]Tube Wear [unit:%]", 25, 0, 100, 1) / 100;
@@ -176,7 +176,8 @@ with {
 // - push-pull: two tubes biased in opposite directions, which cancels the even harmonics
 // This shapes the sound like tubes do, it isn't a circuit simulation.
 
-tubePushPull = slew(0.01, tubeType);
+saturatorFade(type) = slew(0.01, tubeType == type); // the fades of all types add up to 1
+tubePushPull = saturatorFade(1);
 tubeBias = 0.5 - 0.3 * tubePushPull;
 tubeGain = ba.db2linear(-18 + 42 * slew(0.02, tubeDrive) + 5 * tubePushPull);
 tubeSlope = (1 + tubeBias ^ 2) ^ -1.5; // the gain of quiet sounds through the curve
@@ -227,11 +228,14 @@ with {
 };
 
 // The power supply droops with the load, and takes a moment to recover. Both channels share it
-tubeSupply(l, r) = droop(clip(2 * ba.db2linear(-18) * tubeGain)) / droop(load)
+tubeSupply = sagging(tubeGain, 2, 1.5, 0.15);
+
+// Turns the level down while it is loud, relative to a sound at -18 dB RMS whose peaks are `crest` times higher. `gain` is the one before the curve
+sagging(gain, crest, amount, release, l, r) = droop(clip(crest * ba.db2linear(-18) * gain)) / droop(load)
 with {
   clip(x) = x / sqrt(1 + x * x);
-  droop(x) = 1 + 1.5 * slew(0.02, tubeSag) * x;
-  load = clip(max(abs(l), abs(r)) * tubeGain) : (\(y, x).(max(x, y * ba.tau2pole(0.15) * (y > 1e-7)))) ~ _ : si.smooth(ba.tau2pole(0.01));
+  droop(x) = 1 + amount * slew(0.02, tubeSag) * x;
+  load = clip(max(abs(l), abs(r)) * gain) : (\(y, x).(max(x, y * ba.tau2pole(release) * (y > 1e-7)))) ~ _ : si.smooth(ba.tau2pole(0.01));
 };
 
 // Tilts around 800 Hz, where the level stays the same. At most +3 dB on one side and -12 dB on the other
@@ -244,11 +248,102 @@ with {
 tubes(l, r) = channel(l, tubeBiasOf(1009352464), tubeBiasOf(746239755)), channel(r, tubeBiasOf(536832885), tubeBiasOf(531956264))
 with {
   level = tubeMakeup * tubeSupply(l, r);
-  channel(x, biasA, biasB) = off + slew(0.02, (tubeDrive > 0) * (1 - tubeDry)) * (mixed - off)
+  channel(x, biasA, biasB) = tube(biasA, biasB, x) * level;
+};
+
+//--------------------------- Tape and transformer ---------------------------
+
+// Both are magnetic, so the curve depends on what came before it (hysteresis). They differ in what is boosted before the
+// curve and cut after it: treble saturates first on tape, and bass in a transformer. Quiet sounds go through unchanged.
+// Like the tubes, this shapes the sound without simulating the physics
+
+// How far the tone of the machine itself has faded in
+magneticColor = min(1, 2 * slew(0.02, tubeDrive));
+
+// As `oversample` with `curve`, after taking away a part of the magnetization, which follows the sound up to +-width and
+// stays there until the sound moves back (a Bouc-Wen model). It only depends on the path, not on the speed
+oversampleMagnetic(curve, width, part, x) = 0.5 * (halfBandA(curve(outOdd, outEven)) + halfBandB(curve(outEven, outOdd'))) : *(1.1) : (+ ~ *(-0.1))
+with {
+  even = halfBandA(x);
+  odd = halfBandB(x);
+  move(m, d) = (m + d) / (1 + abs(d) * m * m / width ^ 3) : max(0 - width) : min(width); // fills up towards the limits
+  moveEven(m) = move(m, even - odd');
+  magOdd = (\(m).(move(moveEven(m), odd - even))) ~ _;
+  magEven = moveEven(magOdd');
+  outEven = (even - part * magEven) / (1 - part);
+  outOdd = (odd - part * magOdd) / (1 - part);
+};
+
+magnetic(gain, bias, width, part, x) = oversampleMagnetic(tubeCurve(bias), width, part, x * gain) : /(gain * (1 + bias ^ 2) ^ -1.5);
+
+// A shelf with a gain of 1 at low frequencies and `zero` to `pole` (in Hz) at high ones, and swapping these inverts it exactly
+shelf(zero, pole, x) = (x - z * x') * (1 - p) / (1 - z) : (+ ~ *(p))
+with {
+  z = exp(0 - 2 * ma.PI * zero / ma.SR);
+  p = exp(0 - 2 * ma.PI * pole / ma.SR);
+};
+
+// Moves towards `to` as the color fades in
+colored(to, x) = x + magneticColor * (to(x) - x);
+
+// As a one-pole lowpass, with a cutoff that can move
+darken(cutoff, x) = x : (\(y, in).(y + c * (in - y))) ~ _
+with {
+  c = 1 - exp(0 - 2 * ma.PI * min(cutoff, ma.SR * 0.45) / ma.SR);
+};
+
+// Makes up for the level lost by clipping, as tubeMakeup
+magneticMakeup(knee, p, gain) = (1 + (ba.db2linear(-18) * gain / knee) ^ p) ^ (1 / p);
+
+// Cassette. Wear makes the contact with the head uneven, which takes away treble, and the bias drifts
+tape(l, r) = channel(l, 421964093, 277803547), channel(r, 903715261, 655310989)
+with {
+  gain = ba.db2linear(-18 + 42 * slew(0.02, tubeDrive));
+  level = magneticMakeup(kTapeKnee, kTapeP, gain) * sagging(gain, 1.2, 2, 0.3, l, r);
+  channel(x, s1, s2) = x : shelf(1800, 6000) : magnetic(gain, bias, 0.6, 0.25) : shelf(6000, 1800)
+                       : fi.dcblockerat(5) : colored(head) : *(level)
+  with {
+    wear = slew(0.05, tubeWear);
+    bias = wear * 0.35 * randomSmooth(0.5, seedInt + s1);
+    contact = wear * 0.5 * (1 + randomSmooth(1.7, seedInt + s2));
+    head = fi.peak_eq_cq(2.5, 80, 0.9) : darken(12000 * 2 ^ (-1.8 * contact));
+  };
+};
+
+// The flux in the core is larger at low frequencies. Sag is how much magnetization lingers, and Wear is how much of it is
+// left in there, which makes the curve lopsided
+transformer(l, r) = channel(l, 148350727), channel(r, 730116443)
+with {
+  gain = ba.db2linear(-18 + 42 * slew(0.02, tubeDrive) + kCoreGain);
+  level = magneticMakeup(kCoreKnee, kCoreP, gain);
+  linger = slew(0.02, tubeSag);
+  channel(x, s) = x : shelf(240, 60) : *(4) : magnetic(gain, bias, 0.5, 0.45 * linger) : shelf(60, 240) : /(4)
+                  : fi.dcblockerat(5) : colored(core) : *(level)
+  with {
+    bias = slew(0.05, tubeWear) * 0.8 * randomSmooth(0.5, seedInt + s);
+    core = shelf(130, 110) : *(130 / 110) : darken(17000); // +1.5 dB in the lows
+  };
+};
+
+// For a sound at -18 dB RMS, averaged over bass, chords and noise
+kTapeKnee = 0.7;
+kTapeP = 2.35;
+kCoreGain = -12;
+kCoreKnee = 0.36;
+kCoreP = 2.55;
+
+//-------------------------------- Saturator ---------------------------------
+
+// All types always run, so that switching between them fades
+saturator(l, r) = l, r, tubes(l, r), tape(l, r), transformer(l, r)
+                  : \(l, r, tubeL, tubeR, tapeL, tapeR, coreL, coreR).(channel(l, tubeL, tapeL, coreL), channel(r, tubeR, tapeR, coreR))
+with {
+  channel(x, a, b, c) = off + slew(0.02, (tubeDrive > 0) * (1 - tubeDry)) * (mixed - off)
   with {
     off = x @ kTubeLatency;
     clean = tubeClean(x);
-    mixed = clean + slew(0.02, tubeMix) * (tubeTilt(tube(biasA, biasB, x) * level) - clean);
+    driven = a * (saturatorFade(0) + saturatorFade(1)) + b * saturatorFade(2) + c * saturatorFade(3);
+    mixed = clean + slew(0.02, tubeMix) * (tubeTilt(driven) - clean);
   };
 };
 
@@ -392,7 +487,7 @@ withWidgets(l, r) = attach(l, widgets), r;
 
 driftModule    = withWidgets : wet(excursion(slopeL)), wet(excursion(slopeR));
 jitterModule   = withWidgets : jitter(smoothL, steppedL), jitter(smoothR, steppedR);
-tubesModule    = withWidgets : tubes : springs;
+tubesModule    = withWidgets : saturator : springs;
 noiseModule    = withWidgets : addNoise;
 crackleModule  = withWidgets : addCrackle;
 dropoutsModule = withWidgets : dropout(698208788), dropout(820864577);

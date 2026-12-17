@@ -417,6 +417,52 @@ private:
   std::vector<Position> mPositions;
 };
 
+/** Two rows of buttons, for a parameter with too many options for a SlideSwitch. The selected one is orange */
+class ButtonGrid final : public ISwitchControlBase
+{
+public:
+  ButtonGrid(const IRECT& bounds, int paramIdx, const IText& text, const std::vector<const char*>& labels)
+  : ISwitchControlBase(bounds, paramIdx, nullptr, static_cast<int>(labels.size()))
+  , mLabels(labels)
+  {
+    mText = text;
+    mDblAsSingleClick = true;
+  }
+
+  void OnMouseDown(float x, float y, const IMouseMod& mod) override
+  {
+    for (int i = 0; i < mNumStates; i++)
+    {
+      if (GetButton(i).Contains(x, y))
+      {
+        SetValue(static_cast<double>(i) / (mNumStates - 1));
+        SetDirty(true);
+        return;
+      }
+    }
+  }
+
+  void Draw(IGraphics& g) override
+  {
+    for (int i = 0; i < mNumStates; i++)
+    {
+      const IRECT button = GetButton(i);
+      const bool selected = i == GetSelectedIdx();
+      const IColor top = selected ? kColorOrange : IColor(255, 44, 50, 62);
+      const IColor bottom = selected ? IColor(255, 206, 98, 24) : IColor(255, 18, 22, 30);
+      g.PathRoundRect(button, 4.f);
+      g.PathFill(IPattern::CreateLinearGradient(button, EDirection::Vertical, {{top, 0.f}, {bottom, 1.f}}));
+      g.DrawRoundRect(COLOR_WHITE.WithOpacity(mMouseIsOver && !selected ? 0.35f : 0.2f), button, 4.f);
+      g.DrawText(mText.WithFGColor(selected ? kColorInk : kColorCream), mLabels[i], button);
+    }
+  }
+
+private:
+  IRECT GetButton(int i) const { return mRECT.GetGridCell(i, 2, (mNumStates + 1) / 2).GetPadded(-3.f); }
+
+  std::vector<const char*> mLabels; // string literals
+};
+
 /** A WET/DRY switch, with a SOLO button below it if it belongs to an effect. While any effect is soloed the others are bypassed,
  * and their switches turn grey but keep their position */
 class WetDrySwitch final : public IControl
