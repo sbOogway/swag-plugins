@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Label="UserMacros">
+    <IPLUG2_ROOT>$(ProjectDir)..\..\iPlug2</IPLUG2_ROOT>
+    <!-- The synth projects set SWAG_FAUST_SYNTH to 1: they build the same code as an instrument -->
+    <BINARY_NAME Condition="'$(SWAG_FAUST_SYNTH)'!='1'">SwagFaust</BINARY_NAME>
+    <BINARY_NAME Condition="'$(SWAG_FAUST_SYNTH)'=='1'">SwagFaustSynth</BINARY_NAME>
+    <EXTRA_ALL_DEFS>IGRAPHICS_NANOVG;IGRAPHICS_GL2;FAUST_COMPILED</EXTRA_ALL_DEFS>
+    <EXTRA_ALL_DEFS Condition="'$(SWAG_FAUST_SYNTH)'=='1'">$(EXTRA_ALL_DEFS);SWAG_FAUST_SYNTH</EXTRA_ALL_DEFS>
+    <EXTRA_DEBUG_DEFS />
+    <EXTRA_RELEASE_DEFS />
+    <EXTRA_TRACER_DEFS />
+    <PDB_FILE>$(SolutionDir)build-win\pdbs\$(TargetName)_$(Platform).pdb</PDB_FILE>
+    <BUILD_DIR>$(SolutionDir)build-win</BUILD_DIR>
+    <!-- FL Studio scans this folder by default, but not the per-user VST3 folder that iPlug2 normally copies to -->
+    <VST3_X64_PATH>$(CommonProgramW6432)\VST3</VST3_X64_PATH>
+    <FAUST_PATH Condition="'$(FAUST_PATH)'==''">$(ProgramW6432)\Faust</FAUST_PATH>
+    <THIRD_PARTY_PATH>$(ProjectDir)..\third_party</THIRD_PARTY_PATH>
+    <EXTRA_INC_PATHS>$(IPLUG2_ROOT)\IPlug\Extras\Faust;$(FAUST_PATH)\include;$(THIRD_PARTY_PATH)\scintilla\include;$(THIRD_PARTY_PATH)\tree-sitter\lib\include</EXTRA_INC_PATHS>
+    <CREATE_BUNDLE_SCRIPT>$(IPLUG2_ROOT)\Scripts\create_bundle.bat</CREATE_BUNDLE_SCRIPT>
+  </PropertyGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(IPLUG2_ROOT)\common-win.props" />
+  </ImportGroup>
+  <PropertyGroup>
+    <TargetName>$(BINARY_NAME)</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(EXTRA_INC_PATHS);$(IPLUG_INC_PATHS);$(IGRAPHICS_INC_PATHS);$(GLAD_GL2_PATHS);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>$(EXTRA_ALL_DEFS);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>wininet.lib;comctl32.lib;Shlwapi.lib;imm32.lib;oleaut32.lib;uxtheme.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <ProgramDatabaseFile>$(PDB_FILE)</ProgramDatabaseFile>
+    </Link>
+    <ResourceCompile>
+      <PreprocessorDefinitions Condition="'$(SWAG_FAUST_SYNTH)'=='1'">SWAG_FAUST_SYNTH;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+    <PostBuildEvent>
+      <Command>CALL "$(SolutionDir)scripts\postbuild-win.bat" "$(TargetExt)" "$(BINARY_NAME)" "$(Platform)" "$(COPY_VST2)" "$(TargetPath)" "$(VST2_ARM64EC_PATH)" "$(VST2_X64_PATH)" "$(VST3_ARM64EC_PATH)" "$(VST3_X64_PATH)" "$(AAX_ARM64EC_PATH)" "$(AAX_X64_PATH)" "$(CLAP_ARM64EC_PATH)" "$(CLAP_X64_PATH)" "$(BUILD_DIR)" "$(VST_ICON)" "$(AAX_ICON)" "$(CREATE_BUNDLE_SCRIPT)" "$(ICUDAT_PATH)"
+CALL "$(SolutionDir)scripts\copy-faust-win.bat" "$(TargetExt)" "$(BINARY_NAME)" "$(Platform)" "$(BUILD_DIR)" "$(VST3_X64_PATH)" "$(FAUST_PATH)"
+</Command>
+    </PostBuildEvent>
+    <PreBuildEvent>
+      <Command>CALL "$(SolutionDir)scripts\prebuild-win.bat" "$(TargetExt)" "$(BINARY_NAME)" "$(Platform)" "$(TargetPath)" "$(OutDir)"</Command>
+    </PreBuildEvent>
+  </ItemDefinitionGroup>
+  <!-- The editor (Scintilla and tree-sitter) and the Faust support code -->
+  <ItemGroup>
+    <ClCompile Include="$(IPLUG2_ROOT)\IPlug\Extras\Faust\IPlugFaust.cpp" />
+    <ClCompile Include="$(ProjectDir)..\CodeEditor.cpp" />
+    <ClCompile Include="$(ProjectDir)..\FaustCompiler.cpp" />
+    <ClCompile Include="$(ProjectDir)..\FaustEngine.cpp" />
+    <ClCompile Include="$(ProjectDir)..\LibraryIndex.cpp" />
+    <ClCompile Include="$(ProjectDir)..\SyntaxTree.cpp" />
+    <ClCompile Include="$(THIRD_PARTY_PATH)\scintilla\src\*.cxx;$(THIRD_PARTY_PATH)\scintilla\win32\*.cxx" Exclude="$(THIRD_PARTY_PATH)\scintilla\win32\ScintillaDLL.cxx">
+      <AdditionalIncludeDirectories>$(THIRD_PARTY_PATH)\scintilla\include;$(THIRD_PARTY_PATH)\scintilla\src</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <ObjectFileName>$(IntDir)scintilla\</ObjectFileName>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="$(THIRD_PARTY_PATH)\tree-sitter\lib\src\lib.c">
+      <AdditionalIncludeDirectories>$(THIRD_PARTY_PATH)\tree-sitter\lib\include;$(THIRD_PARTY_PATH)\tree-sitter\lib\src</AdditionalIncludeDirectories>
+      <LanguageStandard_C>stdc11</LanguageStandard_C>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <ObjectFileName>$(IntDir)tree-sitter\</ObjectFileName>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="$(THIRD_PARTY_PATH)\tree-sitter-faust\src\parser.c">
+      <AdditionalIncludeDirectories>$(THIRD_PARTY_PATH)\tree-sitter-faust\src</AdditionalIncludeDirectories>
+      <LanguageStandard_C>stdc11</LanguageStandard_C>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <ObjectFileName>$(IntDir)tree-sitter\</ObjectFileName>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <BuildMacro Include="BINARY_NAME">
+      <Value>$(BINARY_NAME)</Value>
+    </BuildMacro>
+    <BuildMacro Include="EXTRA_ALL_DEFS">
+      <Value>$(EXTRA_ALL_DEFS)</Value>
+      <EnvironmentVariable>true</EnvironmentVariable>
+    </BuildMacro>
+    <BuildMacro Include="EXTRA_DEBUG_DEFS">
+      <Value>$(EXTRA_DEBUG_DEFS)</Value>
+    </BuildMacro>
+    <BuildMacro Include="EXTRA_RELEASE_DEFS">
+      <Value>$(EXTRA_RELEASE_DEFS)</Value>
+    </BuildMacro>
+    <BuildMacro Include="EXTRA_TRACER_DEFS">
+      <Value>$(EXTRA_TRACER_DEFS)</Value>
+    </BuildMacro>
+    <BuildMacro Include="PDB_FILE">
+      <Value>$(PDB_FILE)</Value>
+    </BuildMacro>
+    <BuildMacro Include="BUILD_DIR">
+      <Value>$(BUILD_DIR)</Value>
+    </BuildMacro>
+    <BuildMacro Include="CREATE_BUNDLE_SCRIPT">
+      <Value>$(CREATE_BUNDLE_SCRIPT)</Value>
+    </BuildMacro>
+  </ItemGroup>
+</Project>
