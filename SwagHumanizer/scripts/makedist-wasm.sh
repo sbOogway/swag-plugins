@@ -9,7 +9,7 @@
 # 2nd argument : browser - "chrome", "safari", or "firefox"
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
-IPLUG2_ROOT=../../..
+IPLUG2_ROOT=../../iPlug2
 PROJECT_ROOT=$SCRIPT_DIR/..
 IPLUG2_ROOT=$SCRIPT_DIR/$IPLUG2_ROOT
 

@@ -2,10 +2,10 @@
     "env": {
         "commonIncludePaths": [
             "${workspaceFolder}/**",
-            "${workspaceFolder}/../../WDL/**",
-            "${workspaceFolder}/../../IPlug/**",
-            "${workspaceFolder}/../../IGraphics/**",
-            "${workspaceFolder}/../../Dependencies/**"
+            "${workspaceFolder}/../iPlug2/WDL/**",
+            "${workspaceFolder}/../iPlug2/IPlug/**",
+            "${workspaceFolder}/../iPlug2/IGraphics/**",
+            "${workspaceFolder}/../iPlug2/Dependencies/**"
         ],
         "commonDefs": [
             "APP_API",
@@ -20,7 +20,7 @@
             "name": "Mac",
             "includePath": [
                 "${commonIncludePaths}",
-                "${workspaceFolder}/../../Dependencies/Build/mac/include/**"
+                "${workspaceFolder}/../iPlug2/Dependencies/Build/mac/include/**"
             ],
             "defines": [
                 "${commonDefs}",
